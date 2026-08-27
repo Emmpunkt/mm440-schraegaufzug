@@ -65,12 +65,11 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 </div>
 
 <div class="card">
- <div class="row"><b data-i18n="netz">Netzsch&uuml;tz</b><span id="mstate">&ndash;</span></div>
+ <div class="row"><b data-i18n="umr">Umrichter</b><span id="mstate">&ndash;</span></div>
  <div class="btns2">
-  <button id="mOn" onclick="cmd({cmd:'mains',on:true})" data-i18n="ein">Ein</button>
-  <button id="mOff" class="red" onclick="cmd({cmd:'mains',on:false})" data-i18n="aus">Aus</button>
+  <button id="mReset" onclick="cmd({cmd:'reset'})" data-i18n="startreset">Start / Reset</button>
  </div>
- <div class="row" style="font-size:.8rem;color:#888"><span id="mhint"></span></div>
+ <div class="row" style="font-size:.8rem;color:#888"><span data-i18n="resethint">Quittiert das Not-Aus-Relais (500-ms-Impuls). Wirkt nur, wenn keine Not-Aus-Lage ansteht. Netz schaltet der separate Automat.</span></div>
 </div>
 
 <div class="card">
@@ -94,9 +93,9 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
  <div class="row"><label><input type="checkbox" id="gen" onchange="dcmd(this.checked?'goto_on':'goto_off')"> <span data-i18n="posan">Positionsfahrt erlauben</span></label></div>
  <div class="row"><span data-i18n="poscur">Aktuell</span>
   <span><b><span id="pospct">&ndash;</span></b> <span id="posunk" class="warn"></span></span></div>
- <div class="row"><label><span data-i18n="posziel">Ziel:</span> <b><span id="gv">50</span> %</b></label></div>
- <input type="range" id="gsl" min="0" max="100" step="1" value="50"
-        oninput="document.getElementById('gv').textContent=this.value">
+ <div class="row"><label><span data-i18n="posziel">Ziel:</span> <b><span id="gv">7.5</span> m</b></label></div>
+ <input type="range" id="gsl" min="0" max="15" step="0.1" value="7.5"
+        oninput="document.getElementById('gv').textContent=parseFloat(this.value).toFixed(1)">
  <div class="btns2">
   <button onclick="gogo()" data-i18n="anfahren">Anfahren</button>
   <button class="red" onclick="dcmd('stop')" data-i18n="stopp">Stopp</button>
@@ -110,12 +109,16 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
  <div class="row"><label><input type="checkbox" id="autoc" onchange="dcmd(this.checked?'auto_on':'auto_off')"> <span data-i18n="autoon">aktiv</span></label>
   <span id="swinfo" style="font-size:.85rem;color:#888"></span></div>
  <div class="prow"><span class="lbl" data-i18n="reserve">Reserve vor Endlage</span>
-  <span class="ctl"><input type="number" id="res" step="0.5" min="0.5" max="30">
-   <span style="color:#888">s</span>
+  <span class="ctl"><input type="number" id="res" step="0.1" min="0.1" max="10">
+   <span style="color:#888">m</span>
    <button class="grey" onclick="setres()" data-i18n="uebern">&Uuml;bernehmen</button></span></div>
+ <div class="prow"><span class="lbl" data-i18n="tracklen">Streckenl&auml;nge</span>
+  <span class="ctl"><input type="number" id="tlen" step="0.1" min="1" max="200">
+   <span style="color:#888">m</span>
+   <button class="grey" onclick="settlen()" data-i18n="uebern">&Uuml;bernehmen</button></span></div>
  <div class="row"><span data-i18n="fzeit">Fahrzeit auf / ab</span>
   <span><span id="tup">&ndash;</span> / <span id="tdown">&ndash;</span> s</span></div>
- <div class="row" style="font-size:.8rem;color:#888"><span data-i18n="reshint">Hinweis: im Schleichgang dauert die Reststrecke rund viermal so lang wie die eingestellte Reserve.</span></div>
+ <div class="row" style="font-size:.8rem;color:#888"><span id="modehint"></span></div>
  <details class="help"><summary data-i18n="helpsum">? Kalibrieren &ndash; Kurzanleitung</summary>
   <div class="htxt" data-i18n="helptxt"></div></details>
 </div>
@@ -138,7 +141,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <script>
 async function cmd(o){await fetch('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)});poll();}
 window.LANG='de';
-const I18N={de:{settings:"⚙ Einstellungen",wlan:"WLAN",qExc:"Ausgezeichnet",qGood:"Gut",qFair:"Mittel",qWeak:"Schwach",zustand:"Zustand",istfreq:"Istfrequenz",strom:"Motorstrom",zk:"Zwischenkreis",uout:"Ausgangsspannung",stopp:"Stopp",quit:"Quittieren",fault:"Störung",warn:"Warnung",noreply:"USS: keine Antwort",lift:"Aufzug",fahrt:"Fahrt",creepst:"Schleichgang",endsw:"Endschalter",auf:"Auf",ab:"Ab",autom:"Schleichgang-Automatik",autoon:"aktiv",reserve:"Reserve vor Endlage",uebern:"\u00dcbernehmen",fzeit:"Fahrzeit auf / ab",reshint:"Hinweis: im Schleichgang dauert die Reststrecke rund viermal so lang wie die eingestellte Reserve.",fparam:"Fahrparameter",persist:"Dauerhaft speichern",set:"Setzen",idle:"steht",updir:"f\u00e4hrt auf",downdir:"f\u00e4hrt ab",yes:"ja",no:"nein",free:"frei",oben:"oben",unten:"unten",saved:"gespeichert",running:"Antrieb l\u00e4uft",posit:"Position",poscur:"Aktuell",posziel:"Ziel:",anfahren:"Anfahren",unbekannt:"unbekannt \u2013 erst eine Endlage anfahren",poshint:"Sch\u00e4tzung ohne Geber: wird an jeder Endlage neu referenziert und driftet dazwischen. Der Endschalter bleibt die harte Grenze.",fahrtzu:"f\u00e4hrt zu",posan:"Positionsfahrt erlauben",netz:"Netzsch\u00fctz",ein:"Ein",aus:"Aus",nc:"kein Sch\u00fctz verbaut \u2013 Umrichter dauerhaft am Netz",mon:"eingeschaltet",moff:"ausgeschaltet",helpsum:"? Kalibrieren \u2013 Kurzanleitung",helptxt:"WANN neu kalibrieren?\nImmer nach einer Aenderung von Fahrgeschwindigkeit, Anfahr- oder Bremsrampe. Diese Werte gehen direkt in die Fahrzeit ein \u2014 eine alte Messung passt dann nicht mehr.\n\n1) FAHRZEIT messen (fuer den Schleichgang)\n\u2022 Automatik hier ausschalten.\n\u2022 Wagen in eine Endlage fahren, bis der Endschalter stoppt.\n\u2022 Komplett bis zur anderen Endlage durchfahren, ohne unterwegs zu stoppen.\n\u2022 Der Wert wird automatisch uebernommen (Fahrzeit auf / ab).\n\u2022 Dasselbe in der Gegenrichtung.\n\u2022 Automatik wieder einschalten.\n\n2) RESERVE einstellen\nAbstand vor der Endlage, ab dem langsam gefahren wird. Achtung: die Strecke dauert im Schleichgang rund viermal so lang. 4 s Reserve ergeben also etwa 12 s Kriechen; fuer rund 5 s Kriechen 1,5 s einstellen.\n\n3) POSITION kalibrieren (fuer den Schieberegler)\nLaeuft in denselben Fahrten wie Schritt 1 mit \u2014 wichtig ist nur, dass die Automatik dabei AUS ist und durchgehend voll gefahren wird.\n\nWICHTIG\n\u2022 Nur Fahrten von Endlage zu Endlage ohne Schleichgang werden als Messung gewertet. Alles andere wird verworfen \u2014 kaputt gehen kann dabei nichts.\n\u2022 Fahrbefehle immer nur antippen, nie gedrueckt halten. Ein gehaltener Taster setzt die Fahrt nach dem Endschalter sofort neu.\n\u2022 Nach dem Einschalten ist die Position unbekannt, bis der Wagen einmal eine Endlage beruehrt hat."},en:{settings:"⚙ Settings",wlan:"Wi-Fi",qExc:"Excellent",qGood:"Good",qFair:"Fair",qWeak:"Weak",zustand:"State",istfreq:"Actual frequency",strom:"Motor current",zk:"DC link",uout:"Output voltage",stopp:"Stop",quit:"Acknowledge",idx:"Idx",fault:"Fault",warn:"Warning",noreply:"USS: no reply",lift:"Lift",fahrt:"Travel",creepst:"Creep",endsw:"Limit switches",auf:"Up",ab:"Down",autom:"Creep automation",autoon:"enabled",reserve:"Reserve before limit",uebern:"Apply",fzeit:"Travel time up / down",reshint:"Note: in creep mode the remaining distance takes about four times the configured reserve.",fparam:"Drive parameters",persist:"Store permanently",set:"Set",idle:"idle",updir:"going up",downdir:"going down",yes:"yes",no:"no",free:"clear",oben:"top",unten:"bottom",saved:"saved",running:"drive is running",posit:"Position",poscur:"Current",posziel:"Target:",anfahren:"Go to",unbekannt:"unknown \u2013 reach a limit switch first",poshint:"Estimate without encoder: re-referenced at every limit switch, drifts in between. The limit switch remains the hard stop.",fahrtzu:"going to",posan:"Allow position travel",netz:"Mains contactor",ein:"On",aus:"Off",nc:"no contactor fitted \u2013 inverter permanently powered",mon:"on",moff:"off",helpsum:"? Calibration \u2013 quick guide",helptxt:"WHEN to recalibrate?\nAfter every change to travel speed, accel or decel ramp. These feed directly into travel time \u2014 an old measurement no longer fits.\n\n1) MEASURE TRAVEL TIME (for creep mode)\n\u2022 Switch the automation off here.\n\u2022 Drive to a limit switch until it stops.\n\u2022 Run all the way to the opposite limit without stopping.\n\u2022 The value is stored automatically (travel time up / down).\n\u2022 Repeat in the other direction.\n\u2022 Switch the automation back on.\n\n2) SET THE RESERVE\nDistance before the limit where creep starts. Note: that stretch takes about four times longer at creep speed. 4 s reserve gives roughly 12 s of crawling; for about 5 s set 1.5 s.\n\n3) CALIBRATE POSITION (for the slider)\nHappens during the same runs as step 1 \u2014 all that matters is that the automation is OFF and the run is at full speed throughout.\n\nIMPORTANT\n\u2022 Only limit-to-limit runs without creep count as a measurement. Anything else is discarded \u2014 nothing can break.\n\u2022 Always tap travel commands, never hold them. A held button re-triggers the run right after the limit switch.\n\u2022 After power-up the position is unknown until the car has touched a limit."}};
+const I18N={de:{settings:"⚙ Einstellungen",wlan:"WLAN",qExc:"Ausgezeichnet",qGood:"Gut",qFair:"Mittel",qWeak:"Schwach",zustand:"Zustand",istfreq:"Istfrequenz",strom:"Motorstrom",zk:"Zwischenkreis",uout:"Ausgangsspannung",stopp:"Stopp",quit:"Quittieren",fault:"Störung",warn:"Warnung",noreply:"USS: keine Antwort",lift:"Aufzug",fahrt:"Fahrt",creepst:"Schleichgang",endsw:"Endschalter",auf:"Auf",ab:"Ab",autom:"Schleichgang-Automatik",autoon:"aktiv",reserve:"Reserve vor Endlage",tracklen:"Streckenl\u00e4nge",uebern:"\u00dcbernehmen",fzeit:"Fahrzeit auf / ab",modeweg:"Modus: Weg",modezeit:"Position unbekannt \u2013 f\u00e4hrt langsam",hintweg:"Der Umschaltpunkt h\u00e4ngt an der Reststrecke und bleibt auch nach einer \u00c4nderung von Geschwindigkeit oder Rampen g\u00fcltig.",hintzeit:"Die Position ist nicht referenziert, der Abstand zur Endlage also unbekannt. Die n\u00e4chste Fahrt l\u00e4uft deshalb durchgehend im Schleichgang \u2013 langsam, aber sicher. Sobald ein Endschalter ber\u00fchrt wurde, f\u00e4hrt der Aufzug wieder normal.",fparam:"Fahrparameter",persist:"Dauerhaft speichern",set:"Setzen",idle:"steht",updir:"f\u00e4hrt auf",downdir:"f\u00e4hrt ab",yes:"ja",no:"nein",free:"frei",oben:"oben",unten:"unten",saved:"gespeichert",running:"Antrieb l\u00e4uft",posit:"Position",poscur:"Aktuell",posziel:"Ziel:",anfahren:"Anfahren",unbekannt:"unbekannt \u2013 erst eine Endlage anfahren",poshint:"Sch\u00e4tzung ohne Geber: wird an jeder Endlage neu referenziert und driftet dazwischen. Der Endschalter bleibt die harte Grenze.",fahrtzu:"f\u00e4hrt zu",posan:"Positionsfahrt erlauben",umr:"Umrichter",startreset:"Start / Reset",resethint:"Quittiert das Not-Aus-Relais (500-ms-Impuls). Wirkt nur, wenn keine Not-Aus-Lage ansteht. Netz schaltet der separate Automat.",st_ready:"bereit",st_run:"l\u00e4uft",st_fault:"St\u00f6rung",st_off:"aus / keine Verbindung",st_reset:"Reset\u2026",helpsum:"? Kalibrieren \u2013 Kurzanleitung",helptxt:"KURZ: einmal langsam von Endlage zu Endlage fahren, in beide Richtungen. Fertig.\n\nWARUM das reicht\nDer Umschaltpunkt haengt an der zurueckgelegten STRECKE, nicht an der Zeit. Gemessen wird das Wegintegral \u2014 und das ist geschwindigkeitsunabhaengig: langsamer heisst nur laenger, der Wert bleibt gleich. Eine Kalibrierfahrt bei 20 Hz gilt darum auch bei 50 Hz. Nach einer Aenderung von Geschwindigkeit oder Rampen muss NICHT neu kalibriert werden.\n\n1) STRECKE kalibrieren\n\u2022 Streckenlaenge eintragen (einmal nachmessen, hier 15 m).\n\u2022 Wagen in eine Endlage fahren, bis der Endschalter stoppt.\n\u2022 Ruhig langsam einstellen \u2014 das macht die Messung nicht schlechter, nur sicherer.\n\u2022 Komplett bis zur anderen Endlage durchfahren, ohne unterwegs zu stoppen.\n\u2022 Dasselbe in der Gegenrichtung.\n\u2022 Danach steht oben rechts 'Modus: Weg'. Die Automatik darf dabei ruhig an bleiben.\n\n2) RESERVE einstellen\nAbstand vor der Endlage, ab dem geschlichen wird \u2014 in Metern, direkt am Bauwerk nachmessbar. 1,0 m ist ein guter Startwert. Zu klein heisst Endschalter ueberfahren, zu gross heisst unnoetig lange kriechen.\n\nSOLANGE 'Position unbekannt' angezeigt wird\nDann weiss die Steuerung nicht, wie weit es bis zur Endlage ist \u2014 nach jedem Neustart ist das so, bis der Wagen einen Endschalter beruehrt hat. Die naechste Fahrt laeuft dann durchgehend im Schleichgang. Das ist Absicht: geschaetzt wird hier nichts, weil eine falsche Schaetzung Ueberfahren bedeutet. Steht der Wagen ohnehin auf einem Endschalter, ist die Position sofort bekannt und es faellt gar nicht auf.\n\nWICHTIG\n\u2022 Nur Fahrten von Endlage zu Endlage werden als Messung gewertet. Alles andere wird verworfen \u2014 kaputt gehen kann dabei nichts.\n\u2022 Ein einzelner Ausreisser kann eine gute Kalibrierung nicht zerstoeren: Werte, die um mehr als die Haelfte abweichen, werden ignoriert.\n\u2022 Fahrbefehle immer nur antippen, nie gedrueckt halten. Ein gehaltener Taster setzt die Fahrt nach dem Endschalter sofort neu.\n\u2022 Nach dem Einschalten ist die Position unbekannt, bis der Wagen einmal eine Endlage beruehrt hat.\n\u2022 Der Schleichgang ist Komfort, kein Schutz. Die harte Grenze bleibt der Endschalter."},en:{settings:"⚙ Settings",wlan:"Wi-Fi",qExc:"Excellent",qGood:"Good",qFair:"Fair",qWeak:"Weak",zustand:"State",istfreq:"Actual frequency",strom:"Motor current",zk:"DC link",uout:"Output voltage",stopp:"Stop",quit:"Acknowledge",idx:"Idx",fault:"Fault",warn:"Warning",noreply:"USS: no reply",lift:"Lift",fahrt:"Travel",creepst:"Creep",endsw:"Limit switches",auf:"Up",ab:"Down",autom:"Creep automation",autoon:"enabled",reserve:"Reserve before limit",tracklen:"Track length",uebern:"Apply",fzeit:"Travel time up / down",modeweg:"Mode: distance",modezeit:"Position unknown – running slow",hintweg:"The switch point is based on remaining distance and stays valid after any change to speed or ramps.",hintzeit:"The position is not referenced, so the distance to the limit is unknown. The next run therefore stays in creep speed throughout – slow, but safe. Once a limit switch has been touched, normal travel resumes.",fparam:"Drive parameters",persist:"Store permanently",set:"Set",idle:"idle",updir:"going up",downdir:"going down",yes:"yes",no:"no",free:"clear",oben:"top",unten:"bottom",saved:"saved",running:"drive is running",posit:"Position",poscur:"Current",posziel:"Target:",anfahren:"Go to",unbekannt:"unknown \u2013 reach a limit switch first",poshint:"Estimate without encoder: re-referenced at every limit switch, drifts in between. The limit switch remains the hard stop.",fahrtzu:"going to",posan:"Allow position travel",umr:"Inverter",startreset:"Start / Reset",resethint:"Acknowledges the E-stop relay (500 ms pulse). Only effective if no E-stop condition is present. Mains is switched by the separate breaker.",st_ready:"ready",st_run:"running",st_fault:"fault",st_off:"off / no link",st_reset:"reset\u2026",helpsum:"? Calibration \u2013 quick guide",helptxt:"SHORT: run once from limit to limit, slowly, in both directions. Done.\n\nWHY THAT IS ENOUGH\nThe switch point is based on DISTANCE travelled, not on time. What gets measured is the path integral \u2014 and that is speed-independent: slower simply means longer, the value stays the same. A calibration run at 20 Hz is therefore valid at 50 Hz too. After a change to speed or ramps you do NOT need to recalibrate.\n\n1) CALIBRATE THE TRACK\n\u2022 Enter the track length (measure it once, here 15 m).\n\u2022 Drive to a limit switch until it stops.\n\u2022 Feel free to set a low speed \u2014 it does not degrade the measurement, only makes it safer.\n\u2022 Run all the way to the opposite limit without stopping.\n\u2022 Repeat in the other direction.\n\u2022 Afterwards it reads 'Mode: distance'. The automation may stay enabled throughout.\n\n2) SET THE RESERVE\nDistance before the limit where creep starts \u2014 in metres, measurable on the structure itself. 1.0 m is a good starting point. Too small means overrunning the limit switch, too large means needlessly long crawling.\n\nWHILE IT SAYS 'Position unknown'\nThe controller does not know how far it is to the limit \u2014 that is the case after every restart until the car has touched a limit switch. The next run then stays in creep speed throughout. That is deliberate: nothing is estimated here, because a wrong estimate means overrunning. If the car is parked on a limit switch anyway, the position is known immediately and you will not notice.\n\nIMPORTANT\n\u2022 Only limit-to-limit runs count as a measurement. Anything else is discarded \u2014 nothing can break.\n\u2022 A single outlier cannot destroy a good calibration: values deviating by more than half are ignored.\n\u2022 Always tap travel commands, never hold them. A held button re-triggers the run right after the limit switch.\n\u2022 After power-up the position is unknown until the car has touched a limit.\n\u2022 Creep is a convenience, not a protection. The limit switch remains the hard stop."}};
 const FAULTS={1:["Überstrom","Overcurrent"],2:["Überspannung","Overvoltage"],3:["Unterspannung","Undervoltage"],4:["Umrichter-Übertemperatur","Inverter over-temperature"],5:["Umrichter I²t","Inverter I²t"],11:["Motor-Übertemperatur","Motor over-temperature"],12:["Umrichtertemp Signalverlust","Inverter temp signal lost"],15:["Motortemp Signalverlust","Motor temp signal lost"],20:["Netzphasenausfall","Mains phase loss"],21:["Erdschluss","Earth fault"],22:["Leistungsteil-Störung (HW)","Power stack fault (HW)"],23:["Ausgangsfehler","Output fault"],30:["Lüfter defekt","Fan failed"],35:["Auto-Wiederanlauf","Auto restart"],41:["Motordaten-Identifikation","Motor data identification"],42:["Drehzahlregler-Optimierung","Speed control optimization"],51:["Parameter-EEPROM","Parameter EEPROM"],52:["Leistungsteil (Lesefehler)","Power stack (read error)"],60:["Asic-Timeout","ASIC timeout"],70:["CB-Sollwert (Comm-Board)","CB setpoint (comm board)"],71:["USS BOP-Link Telegrammausfall","USS BOP-link telegram loss"],72:["USS COM-Link Telegrammausfall","USS COM-link telegram loss"],80:["ADC Signalverlust","ADC signal lost"],85:["Externe Störung","External fault"],101:["Stapelüberlauf","Stack overflow"],221:["PID-Rückführung < min","PID feedback < min"],222:["PID-Rückführung > max","PID feedback > max"],450:["BIST-Diagnose","BIST diagnostics"]},WARNS={501:["Strombegrenzung","Current limit"],502:["Überspannungsgrenze","Overvoltage limit"],503:["Unterspannungsgrenze","Undervoltage limit"],504:["Umrichter-Übertemperatur","Inverter over-temperature"],505:["Umrichter I²t","Inverter I²t"],506:["Umrichter-Lastspiel","Inverter duty cycle"],511:["Motor-Übertemperatur","Motor over-temperature"],512:["Motortemp Signalverlust","Motor temp signal lost"],520:["Kühlkörper-Übertemperatur","Heatsink over-temperature"],521:["Umgebungs-Übertemperatur","Ambient over-temperature"],522:["I²C Lesetimeout","I²C read timeout"],523:["Ausgangsfehler","Output fault"],541:["Motordaten-Identifikation aktiv","Motor data identification active"],542:["Drehzahlregler-Opt aktiv","Speed control opt active"],590:["Geber Signalverlust","Encoder signal lost"],600:["RTOS Overrun","RTOS overrun"],700:["CB-Warnung","CB warning"],710:["USS BOP-Link Komm-Fehler","USS BOP-link comm error"],711:["USS COM-Link Komm-Fehler","USS COM-link comm error"],910:["Vdc-max-Regler inaktiv","Vdc-max controller inactive"],911:["Vdc-max-Regler aktiv","Vdc-max controller active"],920:["ADC-Parameter falsch","ADC parameters wrong"],922:["Keine Last am Umrichter","No load on inverter"],923:["JOG links+rechts gleichzeitig","JOG left+right simultaneously"]};
 function t(k){return (I18N[window.LANG]||I18N.de)[k]||k;}
 function wq(r){var k=r>=-60?'qExc':r>=-70?'qGood':r>=-80?'qFair':'qWeak';return t(k);}
@@ -150,9 +153,13 @@ function applyLang(l){window.LANG=(l=='en'?'en':'de');localStorage.lang=window.L
 // --- Aufzug-Bedienung + Fahrparameter -------------------------------
 async function dcmd(c){try{await fetch('/api/drive?cmd='+c);}catch(e){}poll();}
 async function setres(){
- const v=Math.round(parseFloat(document.getElementById('res').value)*1000);
+ const v=parseFloat(document.getElementById('res').value);
  if(!isFinite(v))return;
- await fetch('/api/drive?cmd=reserve&ms='+v);poll();}
+ await fetch('/api/drive?cmd=reserve&m='+v);poll();}
+async function settlen(){
+ const v=parseFloat(document.getElementById('tlen').value);
+ if(!isFinite(v))return;
+ await fetch('/api/drive?cmd=tracklen&m='+v);poll();}
 let DCFG=null;
 async function dload(){
  try{
@@ -196,7 +203,7 @@ async function gogo(){
  const v=document.getElementById('gsl').value;
  const m=document.getElementById('gmsg');
  try{
-  const r=await fetch('/api/drive?cmd=goto&pct='+v);
+  const r=await fetch('/api/drive?cmd=goto&m='+v);
   if(r.ok){m.textContent='';m.className='';}
   else{const j=await r.json();m.textContent=j.err||'abgelehnt';m.className='err';}
  }catch(e){m.textContent='Fehler';m.className='err';}
@@ -215,8 +222,8 @@ async function poll(){try{
  document.getElementById('comm').textContent=s.comm_ok?'':t('noreply');
  document.getElementById('comm').className=s.comm_ok?'':'err';
  document.getElementById('rssi').textContent=(s.rssi||0);document.getElementById('rssiq').textContent=s.rssi?('('+wq(s.rssi)+')'):'';
- document.getElementById('mstate').textContent=s.mains?t('mon'):t('moff');
- document.getElementById('mhint').textContent=s.has_contactor?'':t('nc');
+ {const st={BOOTING:'…',READY:t('st_ready'),RUNNING:t('st_run'),FAULT:t('st_fault'),COMM_LOST:t('st_off')};
+  document.getElementById('mstate').textContent=(s.reset_active?t('st_reset')+' ':'')+(st[s.state]||s.state);}
  if(s.travel){const tr=s.travel;
   document.getElementById('tstate').textContent=
    tr.active?(tr.dir=='up'?t('updir'):tr.dir=='down'?t('downdir'):t('fahrt'))+' \u00b7 '+(tr.elapsed_ms/1000).toFixed(1)+' s':t('idle');
@@ -227,19 +234,30 @@ async function poll(){try{
   const ac=document.getElementById('autoc');
   if(document.activeElement!==ac)ac.checked=!!tr.cfg_enabled;
   const rs=document.getElementById('res');
-  if(document.activeElement!==rs)rs.value=(tr.cfg_reserve_ms/1000);
+  if(document.activeElement!==rs)rs.value=tr.cfg_reserve_m.toFixed(1);
+  const tl=document.getElementById('tlen');
+  if(document.activeElement!==tl)tl.value=tr.cfg_track_m.toFixed(1);
   document.getElementById('tup').textContent=(tr.cfg_up_ms/1000).toFixed(1);
   document.getElementById('tdown').textContent=(tr.cfg_down_ms/1000).toFixed(1);
   const ge=document.getElementById('gen');
   if(document.activeElement!==ge)ge.checked=!!tr.cfg_goto;
   document.getElementById('pospct').textContent=
-   tr.pos_known?(tr.pos_pct.toFixed(1)+' %'):'\u2013';
+   tr.pos_known?(tr.pos_m.toFixed(1)+' m \u00b7 '+tr.pos_pct.toFixed(0)+' %'):'\u2013';
   document.getElementById('posunk').textContent=tr.pos_known?'':t('unbekannt');
+  // Schieber-Endanschlag an die eingetragene Streckenlaenge anpassen. Nur das
+  // max-Attribut, nie den Wert -- sonst springt der Schieber unter der Hand weg.
+  const gsl=document.getElementById('gsl');
+  if(gsl.max!=tr.cfg_track_m)gsl.max=tr.cfg_track_m;
   if(tr.goto_active)document.getElementById('gmsg').textContent=
-   t('fahrtzu')+' '+tr.goto_target.toFixed(0)+' %';
+   t('fahrtzu')+' '+tr.goto_target_m.toFixed(1)+' m';
   else if(tr.goto_err)document.getElementById('gmsg').textContent=tr.goto_err;
-  document.getElementById('swinfo').textContent=
-   'Umschaltpunkt '+(tr.switch_up_ms/1000).toFixed(1)+' / '+(tr.switch_down_ms/1000).toFixed(1)+' s';
+  // Betriebsart der Automatik sichtbar machen: der Zeit-Fallback ist nach jeder
+  // Geschwindigkeitsaenderung ungenau, das darf nicht stillschweigend passieren.
+  const byPath=tr.creep_by_path;
+  document.getElementById('swinfo').textContent=byPath?t('modeweg'):t('modezeit');
+  document.getElementById('swinfo').style.color=byPath?'#888':'#c90';
+  document.getElementById('modehint').textContent=
+   byPath?t('hintweg'):t('hintzeit');
  }
  document.getElementById('stats').textContent=
   `TX ${s.uss.tx} · OK ${s.uss.ok} · Timeout ${s.uss.timeout} · BCC ${s.uss.bcc} · IP ${s.ip}`;
@@ -268,7 +286,20 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <div class="card"><b data-i18n="wlan">WLAN</b>
  <label>SSID</label><input id="wifiSsid">
  <label><span data-i18n="pass">Passwort</span> <span id="wifiPassHint" style="color:#888"></span></label>
- <input id="wifiPass" type="password" data-i18n-ph="unchanged" placeholder="leer = unver&auml;ndert"></div>
+ <input id="wifiPass" type="password" data-i18n-ph="unchanged" placeholder="leer = unver&auml;ndert">
+ <label data-i18n="txpower">Sendeleistung</label>
+ <div class="row">
+  <select id="txp">
+   <option value="0" data-i18n="txmax">Standard / Max</option>
+   <option value="78">19.5 dBm</option><option value="68">17 dBm</option>
+   <option value="60">15 dBm</option><option value="52">13 dBm</option>
+   <option value="44">11 dBm</option><option value="34">8.5 dBm</option>
+   <option value="28">7 dBm</option><option value="20">5 dBm</option>
+   <option value="8">2 dBm</option>
+  </select>
+  <button class="grey" onclick="settxp()" data-i18n="txapply">Live &uuml;bernehmen</button>
+  <span id="txpres" style="color:#888;font-size:.85rem"></span></div>
+ <div style="font-size:.8rem;color:#888" data-i18n="txhint">C3 Super Mini: geringere Leistung kann den Link verbessern. Wirkt sofort ohne Neustart und wird gespeichert. Zu niedrig &rarr; evtl. Verbindungsverlust (per USB wiederherstellbar).</div></div>
 <div class="card"><b data-i18n="mqtt">MQTT</b> <span data-i18n="mqtthint">(Host leer = deaktiviert)</span>
  <label>Host</label><input id="mqttHost">
  <label>Port</label><input id="mqttPort" type="number">
@@ -282,11 +313,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
  <label data-i18n="addr">USS-Adresse (0-31)</label><input id="ussSlaveAddr" type="number">
  <label data-i18n="reffreq">Bezugsfrequenz P2000 (Hz)</label><input id="refFreqHz" type="number" step="0.1">
  <label data-i18n="spmin">Sollwert min (Hz)</label><input id="setpointMinHz" type="number" step="0.1">
- <label data-i18n="spmax">Sollwert max (Hz)</label><input id="setpointMaxHz" type="number" step="0.1">
- <label style="display:flex;align-items:center;gap:.5rem;margin-top:.8rem">
-  <input id="hasContactor" type="checkbox" style="width:auto">
-  <span data-i18n="contactor">Netzsch&uuml;tz verbaut</span></label>
- <div style="font-size:.8rem;color:#888" data-i18n="contactorhint">Erst aktivieren, wenn das Sch&uuml;tz wirklich verbaut ist. Danach bedeutet &bdquo;Netz aus&ldquo; auch wirklich spannungsfrei &ndash; und es wird nicht mehr gepollt.</div></div>
+ <label data-i18n="spmax">Sollwert max (Hz)</label><input id="setpointMaxHz" type="number" step="0.1"></div>
 <div class="card">
  <b data-i18n="param">Parameter (direkt, mit P-Nummer)</b>
  <div style="font-size:.8rem;color:#888;margin-bottom:.4rem" data-i18n="paramhint">Rohzugriff auf beliebige Umrichter-Parameter. Die gebr&auml;uchlichen Fahrparameter stehen mit Klarnamen auf der Startseite.</div>
@@ -309,7 +336,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <script>
 const F=['deviceName','wifiSsid','mqttHost','mqttPort','mqttUser','ussBaud','ussSlaveAddr','refFreqHz','setpointMinHz','setpointMaxHz','language'];
 window.LANG='de';
-const I18N={de:{title:"MM440 Einstellungen",back:"← zurück",device:"Gerät",name:"Name (HA-Anzeigename)",langlabel:"Sprache / Language",wlan:"WLAN",pass:"Passwort",unchanged:"leer = unverändert",set:"(gesetzt)",mqtt:"MQTT",mqtthint:"(Host leer = deaktiviert)",user:"Benutzer",uss:"USS / Antrieb",addr:"USS-Adresse (0-31)",reffreq:"Bezugsfrequenz P2000 (Hz)",spmin:"Sollwert min (Hz)",spmax:"Sollwert max (Hz)",save:"Speichern & Neustart",freset:"Werkseinstellungen",savedok:"Gespeichert. Neustart läuft …",saveerr:"Fehler",fconfirm:"Wirklich auf Werkseinstellungen zurücksetzen?",fmsg:"Zurückgesetzt. Neustart (AP-Modus) …",param:"Parameter (direkt, mit P-Nummer)",paramhint:"Rohzugriff auf beliebige Umrichter-Parameter. Die gebräuchlichen Fahrparameter stehen mit Klarnamen auf der Startseite.",contactor:"Netzsch\u00fctz verbaut",contactorhint:"Erst aktivieren, wenn das Sch\u00fctz wirklich verbaut ist. Danach bedeutet \u201eNetz aus\u201c auch wirklich spannungsfrei \u2013 und es wird nicht mehr gepollt.",idx:"Idx",read:"Lesen",wert:"Wert",int:"Ganzzahl",write:"Schreiben"},en:{title:"MM440 Settings",back:"← back",device:"Device",name:"Name (HA display name)",langlabel:"Language / Sprache",wlan:"Wi-Fi",pass:"Password",unchanged:"empty = unchanged",set:"(set)",mqtt:"MQTT",mqtthint:"(host empty = disabled)",user:"User",uss:"USS / Drive",addr:"USS address (0-31)",reffreq:"Reference frequency P2000 (Hz)",spmin:"Setpoint min (Hz)",spmax:"Setpoint max (Hz)",save:"Save & restart",freset:"Factory reset",savedok:"Saved. Restarting …",saveerr:"Error",fconfirm:"Really reset to factory defaults?",fmsg:"Reset. Restarting (AP mode) …",param:"Parameters (direct, by P number)",paramhint:"Raw access to any inverter parameter. The common drive parameters are on the start page with plain names.",contactor:"Mains contactor fitted",contactorhint:"Only enable once the contactor is actually installed. After that \u201emains off\u201c really means de-energised \u2013 and polling stops.",idx:"Idx",read:"Read",wert:"Value",int:"Integer",write:"Write"}};
+const I18N={de:{title:"MM440 Einstellungen",back:"← zurück",device:"Gerät",name:"Name (HA-Anzeigename)",langlabel:"Sprache / Language",wlan:"WLAN",pass:"Passwort",unchanged:"leer = unverändert",set:"(gesetzt)",mqtt:"MQTT",mqtthint:"(Host leer = deaktiviert)",user:"Benutzer",uss:"USS / Antrieb",addr:"USS-Adresse (0-31)",reffreq:"Bezugsfrequenz P2000 (Hz)",spmin:"Sollwert min (Hz)",spmax:"Sollwert max (Hz)",save:"Speichern & Neustart",freset:"Werkseinstellungen",savedok:"Gespeichert. Neustart läuft …",saveerr:"Fehler",fconfirm:"Wirklich auf Werkseinstellungen zurücksetzen?",fmsg:"Zurückgesetzt. Neustart (AP-Modus) …",param:"Parameter (direkt, mit P-Nummer)",paramhint:"Rohzugriff auf beliebige Umrichter-Parameter. Die gebräuchlichen Fahrparameter stehen mit Klarnamen auf der Startseite.",contactor:"Netzsch\u00fctz verbaut",contactorhint:"Erst aktivieren, wenn das Sch\u00fctz wirklich verbaut ist. Danach bedeutet \u201eNetz aus\u201c auch wirklich spannungsfrei \u2013 und es wird nicht mehr gepollt.",idx:"Idx",read:"Lesen",wert:"Wert",int:"Ganzzahl",write:"Schreiben",txpower:"Sendeleistung",txmax:"Standard / Max",txapply:"Live übernehmen",txhint:"C3 Super Mini: geringere Leistung kann den Link verbessern. Wirkt sofort ohne Neustart und wird gespeichert. Zu niedrig → evtl. Verbindungsverlust (per USB wiederherstellbar)."},en:{title:"MM440 Settings",back:"← back",device:"Device",name:"Name (HA display name)",langlabel:"Language / Sprache",wlan:"Wi-Fi",pass:"Password",unchanged:"empty = unchanged",set:"(set)",mqtt:"MQTT",mqtthint:"(host empty = disabled)",user:"User",uss:"USS / Drive",addr:"USS address (0-31)",reffreq:"Reference frequency P2000 (Hz)",spmin:"Setpoint min (Hz)",spmax:"Setpoint max (Hz)",save:"Save & restart",freset:"Factory reset",savedok:"Saved. Restarting …",saveerr:"Error",fconfirm:"Really reset to factory defaults?",fmsg:"Reset. Restarting (AP mode) …",param:"Parameters (direct, by P number)",paramhint:"Raw access to any inverter parameter. The common drive parameters are on the start page with plain names.",contactor:"Mains contactor fitted",contactorhint:"Only enable once the contactor is actually installed. After that \u201emains off\u201c really means de-energised \u2013 and polling stops.",idx:"Idx",read:"Read",wert:"Value",int:"Integer",write:"Write",txpower:"TX power",txmax:"Default / Max",txapply:"Apply live",txhint:"C3 Super Mini: lower power can improve the link. Takes effect immediately without reboot and is stored. Too low → possible connection loss (recoverable via USB)."}};
 function t(k){return (I18N[window.LANG]||I18N.de)[k]||k;}
 function applyLang(l){window.LANG=(l=='en'?'en':'de');localStorage.lang=window.LANG;document.documentElement.lang=window.LANG;document.querySelectorAll('[data-i18n]').forEach(function(e){e.textContent=t(e.dataset.i18n);});document.querySelectorAll('[data-i18n-ph]').forEach(function(e){e.placeholder=t(e.dataset.i18nPh);});}
 
@@ -337,7 +364,8 @@ async function pwrite(){
 async function load(){const c=await(await fetch('/api/config')).json();
  window.LANG=localStorage.lang||c.language||'de';
  for(const k of F){const e=document.getElementById(k);if(e)e.value=c[k];}
- document.getElementById('hasContactor').checked=!!c.hasContactor;
+ document.getElementById('txp').value=c.wifiTxPower||0;
+ document.getElementById('txpres').textContent='RSSI '+(c.rssi!==undefined?c.rssi:'?')+' dBm';
  document.getElementById('wifiPassHint').textContent=c.wifiPassSet?t('set'):'';
  document.getElementById('mqttPassHint').textContent=c.mqttPassSet?t('set'):'';
  applyLang(window.LANG);}
@@ -345,12 +373,17 @@ async function save(){const b={};
  for(const k of F){const e=document.getElementById(k);if(e)b[k]=e.value;}
  b.mqttPort=+b.mqttPort;b.ussBaud=+b.ussBaud;b.ussSlaveAddr=+b.ussSlaveAddr;
  b.refFreqHz=+b.refFreqHz;b.setpointMinHz=+b.setpointMinHz;b.setpointMaxHz=+b.setpointMaxHz;
- b.hasContactor=document.getElementById('hasContactor').checked?1:0;
  const wp=document.getElementById('wifiPass').value;if(wp)b.wifiPass=wp;
  const mp=document.getElementById('mqttPass').value;if(mp)b.mqttPass=mp;
  const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
  const j=await r.json();
  document.getElementById('msg').textContent=j.ok?t('savedok'):(t('saveerr')+': '+(j.err||r.status));}
+async function settxp(){
+ const v=document.getElementById('txp').value;
+ const el=document.getElementById('txpres');el.textContent='…';
+ try{const r=await(await fetch('/api/wifipower?v='+v)).json();
+  el.textContent=r.ok?('OK · '+(r.applied/4).toFixed(1)+' dBm · RSSI '+r.rssi):('Fehler '+(r.err||''));}
+ catch(e){el.textContent='(Link weg? Wert ist gespeichert, per USB pruefbar)';}}
 async function freset(){if(!confirm(t('fconfirm')))return;
  await fetch('/api/factoryreset',{method:'POST'});
  document.getElementById('msg').textContent=t('fmsg');}
@@ -364,8 +397,7 @@ load();
 static void handleStatus() {
   JsonDocument d;
   d["state"] = driveStateName(drv->state());
-  d["mains"] = drv->mainsRelay();
-  d["has_contactor"] = (bool)configGet().hasContactor;
+  d["reset_active"] = drv->resetActive();   // Reset-Impuls laeuft gerade
   d["running"] = drv->running();
   d["fault"] = drv->fault();
   d["alarm"] = drv->alarm();
@@ -404,10 +436,17 @@ static void handleStatus() {
   t["last_ms"]     = drv->lastTravelMs();
   t["cfg_enabled"] = (bool)cc.creepEnabled;
   t["cfg_reserve_ms"] = cc.creepReserveMs;
+  t["cfg_reserve_m"]  = cc.creepReserveM;
+  t["cfg_track_m"]    = cc.trackLengthM;
+  t["dist_cal_up"]    = (bool)cc.distCalUp;
+  t["dist_cal_down"]  = (bool)cc.distCalDown;
+  t["creep_by_path"]  = drv->creepByPath();
   t["pos_known"]   = drv->posKnown();
   t["pos_pct"]     = drv->posPct();
+  t["pos_m"]       = drv->posM();
   t["goto_active"] = drv->gotoActive();
-  t["goto_target"] = drv->gotoTarget();
+  t["goto_target"]   = drv->gotoTarget();
+  t["goto_target_m"] = drv->gotoTarget() / 100.0f * cc.trackLengthM;
   t["goto_err"]    = drv->gotoError();
   t["cfg_goto"]    = (bool)cc.gotoEnabled;
   t["cfg_up_ms"]   = cc.travelMsUp;
@@ -421,6 +460,9 @@ static void handleStatus() {
   u["ok"] = drv->ussStats().rxOk;
   u["timeout"] = drv->ussStats().timeouts;
   u["bcc"] = drv->ussStats().bccErrors;
+  // rohe empfangene Bytes: 0 trotz tx = Antrieb stumm / RX-Pfad tot; >0 aber wenig
+  // ok = verstuemmelt. Half im Juli 2025 eine geklemmte DE-Leitung zu finden.
+  u["rxbytes"] = drv->ussStats().rxBytes;
   String out; serializeJson(d, out);
   server.send(200, "application/json", out);
 }
@@ -432,7 +474,7 @@ static void handleCmd() {
   }
   const char* cmd = d["cmd"] | "";
   bool ok = true;
-  if      (!strcmp(cmd, "mains"))    { d["on"].as<bool>() ? drv->mainsOn() : drv->mainsOff(); }
+  if      (!strcmp(cmd, "reset"))    { drv->resetPulse(); }
   else if (!strcmp(cmd, "run"))      { drv->run(d["on"].as<bool>()); }
   else if (!strcmp(cmd, "setpoint")) { drv->setSetpointHz(d["hz"].as<float>()); }
   else if (!strcmp(cmd, "reverse"))  { drv->reverse(d["on"].as<bool>()); }
@@ -551,9 +593,24 @@ static void handleDriveCmd() {
   else if (cmd == "stop") { drv->gotoAbort(); }   // stoppt und bricht Zielfahrt ab
   else if (cmd == "creep_on")  { drv->setCreep(true);  drv->pokeExchange(); }
   else if (cmd == "creep_off") { drv->setCreep(false); drv->pokeExchange(); }
+  else if (cmd == "homing")    { drv->requestHoming(); }  // Referenzfahrt scharfstellen
   // --- Positionsfahrt ---
   else if (cmd == "goto") {
-    float pct = server.arg("pct").toFloat();
+    // Ziel wahlweise in Metern (bevorzugt, seit die Strecke vermessen ist) oder
+    // weiterhin in Prozent. Intern bleibt Prozent das Mass: das Wegintegral kennt
+    // keine Meter, die Umrechnung haengt allein an der eingetragenen Streckenlaenge.
+    float pct;
+    if (server.hasArg("m")) {
+      const Config& cc2 = configGet();
+      if (cc2.trackLengthM <= 0.1f) {
+        server.send(400, "application/json",
+                    "{\"ok\":false,\"err\":\"Streckenlaenge nicht gesetzt\"}");
+        return;
+      }
+      pct = server.arg("m").toFloat() / cc2.trackLengthM * 100.0f;
+    } else {
+      pct = server.arg("pct").toFloat();
+    }
     if (!drv->gotoPct(pct)) {
       JsonDocument r; r["ok"] = false; r["err"] = drv->gotoError();
       String o; serializeJson(r, o);
@@ -588,14 +645,39 @@ static void handleDriveCmd() {
     configSave(c);
   }
   else if (cmd == "reserve") {
-    long ms = server.arg("ms").toInt();
-    if (ms < 500 || ms > 30000) {
+    // Neu: Reserve als Strecke in Metern. Der alte ms-Parameter bleibt fuer den
+    // Zeit-Fallback erhalten (greift, solange die Strecke nicht kalibriert ist).
+    if (server.hasArg("m")) {
+      float m = server.arg("m").toFloat();
+      if (m < 0.1f || m > 10.0f) {
+        server.send(400, "application/json",
+                    "{\"ok\":false,\"err\":\"m 0.1..10.0\"}");
+        return;
+      }
+      Config& c = configGet();
+      c.creepReserveM = m;
+      configSave(c);
+    } else {
+      long ms = server.arg("ms").toInt();
+      if (ms < 500 || ms > 30000) {
+        server.send(400, "application/json",
+                    "{\"ok\":false,\"err\":\"ms 500..30000\"}");
+        return;
+      }
+      Config& c = configGet();
+      c.creepReserveMs = (uint16_t)ms;
+      configSave(c);
+    }
+  }
+  else if (cmd == "tracklen") {
+    float m = server.arg("m").toFloat();
+    if (m < 1.0f || m > 200.0f) {
       server.send(400, "application/json",
-                  "{\"ok\":false,\"err\":\"ms 500..30000\"}");
+                  "{\"ok\":false,\"err\":\"m 1.0..200.0\"}");
       return;
     }
     Config& c = configGet();
-    c.creepReserveMs = (uint16_t)ms;
+    c.trackLengthM = m;
     configSave(c);
   }
   else ok = false;
@@ -716,6 +798,8 @@ static void handleConfigGet() {
   d["setpointMaxHz"]= c.setpointMaxHz;
   d["language"]     = c.language;
   d["hasContactor"] = c.hasContactor;
+  d["wifiTxPower"]  = c.wifiTxPower;
+  d["rssi"]         = (int)WiFi.RSSI();
   d["hostname"]     = configHostname();
   d["mqttBase"]     = configMqttBase();
   String out; serializeJson(d, out);
@@ -782,12 +866,37 @@ static void handleFactoryReset() {
   rebootAt = millis() + 500;
 }
 
+// WLAN-Sendeleistung LIVE setzen (kein Neustart) und persistent sichern.
+// v = wifi_power_t-Rohwert (Viertel-dBm): 0 = Treiber-Default, sonst 8..84
+// (2..21 dBm). Fuers Experimentieren am C3 Super Mini gedacht.
+static void handleWifiPower() {
+  if (!server.hasArg("v")) {
+    server.send(400, "application/json", "{\"ok\":false,\"err\":\"v fehlt\"}"); return;
+  }
+  int v = server.arg("v").toInt();
+  if (v != 0 && (v < 8 || v > 84)) {
+    server.send(400, "application/json", "{\"ok\":false,\"err\":\"v: 0 oder 8..84\"}"); return;
+  }
+  Config c = configGet();
+  c.wifiTxPower = (int8_t)v;
+  configSave(c);                                  // persistent, ueberlebt Neustart
+  if (v != 0) WiFi.setTxPower((wifi_power_t)v);   // sofort wirksam
+  delay(60);                                       // kurz einschwingen lassen
+  JsonDocument d;
+  d["ok"]      = true;
+  d["applied"] = (int)WiFi.getTxPower();           // Rohwert, /4 = dBm
+  d["rssi"]    = (int)WiFi.RSSI();
+  String o; serializeJson(d, o);
+  server.send(200, "application/json", o);
+}
+
 // ------------------------------------------------------------
 void webBegin(DriveControl& drive, const Config& c) {
   drv = &drive;
 
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(configHostname().c_str());
+  if (c.wifiTxPower != 0) WiFi.setTxPower((wifi_power_t)c.wifiTxPower);
   if (strlen(c.wifiSsid) > 0 && strcmp(c.wifiSsid, "CHANGE_ME") != 0) {
     WiFi.begin(c.wifiSsid, c.wifiPass);
     uint32_t t0 = millis();
@@ -797,6 +906,7 @@ void webBegin(DriveControl& drive, const Config& c) {
   if (WiFi.status() != WL_CONNECTED) {
     apMode = true;
     WiFi.mode(WIFI_AP);
+    if (c.wifiTxPower != 0) WiFi.setTxPower((wifi_power_t)c.wifiTxPower);
     WiFi.softAP(AP_SSID, AP_PASS);
   }
 
@@ -812,6 +922,7 @@ void webBegin(DriveControl& drive, const Config& c) {
   server.on("/api/config", HTTP_GET, handleConfigGet);
   server.on("/api/config", HTTP_POST, handleConfigPost);
   server.on("/api/factoryreset", HTTP_POST, handleFactoryReset);
+  server.on("/api/wifipower", HTTP_GET, handleWifiPower);
   server.on("/api/cmd", HTTP_POST, handleCmd);
   server.on("/api/param", HTTP_GET, handleParamGet);
   server.on("/api/param", HTTP_POST, handleParamPost);

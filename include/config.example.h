@@ -25,6 +25,11 @@
 #define PIN_RELAY         5
 #define RELAY_ACTIVE_HIGH true
 
+// Schleichgang-Ausgang -> PhotoMOS (o. Koppelrelais), in Reihe mit dem
+// Vorendschalter-Öffner auf MM440-DIN6. HIGH = volle Fahrt, LOW = Schleichgang.
+// Externer Pulldown 10k nach GND sichert Schleichgang in der Boot-Lücke.
+#define PIN_CREEP         7
+
 // ============================================================
 //  USS / MM440
 // ============================================================

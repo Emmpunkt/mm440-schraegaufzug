@@ -24,9 +24,20 @@ void DriveControl::relayWrite(bool on) {
 void DriveControl::begin(const Config& c) {
   pinMode(PIN_RELAY, OUTPUT);
   relayWrite(false);
+  // Schleichgang-Ausgang zuerst sicher: LOW = PhotoMOS aus = Kette offen =
+  // Schleichgang. Analog zum Relais und passend zu "Position unbekannt -> langsam".
+  pinMode(PIN_CREEP, OUTPUT);
+  digitalWrite(PIN_CREEP, LOW);
+  _creepOn = true;
   _refFreqHz     = c.refFreqHz;
   _setpointMinHz = c.setpointMinHz;
   _setpointMaxHz = c.setpointMaxHz;
+  // Zuletzt bekannte Position aus dem NVS uebernehmen. So entfaellt die
+  // Schleich-Referenzfahrt nach jedem Einschalten -- die erste Fahrt laeuft
+  // gleich mit voller Fahrt und schleicht nur die Reststrecke vor der Endlage.
+  // posKnown=0 (neuer/alter Blob ohne Wert) -> Altverhalten: schleichen bis Endlage.
+  _posKnown = (c.posKnown != 0);
+  _posPct   = c.posPct;
   _uss.begin(Serial1, c.ussBaud, PIN_RS485_TX, PIN_RS485_RX,
              PIN_RS485_DE, c.ussSlaveAddr);
   _uss.setControl(STW::READY, 0);
@@ -40,26 +51,11 @@ float DriveControl::actualHz() const {
   return (float)_uss.hiw() * _refFreqHz / (float)USS_FULLSCALE;
 }
 
-void DriveControl::mainsOn() {
-  if (_relayOn) return;
+void DriveControl::resetPulse() {
+  // 500-ms-Impuls auf GPIO5 -> Reset-Eingang des XPS-AK (parallel zum Handtaster).
+  // Beendet wird der Impuls in loop(). Kein Motorstart, keine Netzschaltung.
   relayWrite(true);
-  _bootStart = millis();
-  _commFails = 0;
-  _state = DriveState::BOOTING;
-}
-
-void DriveControl::mainsOff() {
-  // Sicherheit: Motor erst stoppen, dann Schütz fallen lassen
-  _runRequest = false;
-  if (_relayOn && commOk() && running()) {
-    applyControlWord();
-    for (uint8_t i = 0; i < 30 && running(); i++) { // max ~3 s Auslauf abwarten
-      _uss.exchange();
-      delay(100);
-    }
-  }
-  relayWrite(false);
-  _state = DriveState::MAINS_OFF;
+  _resetPulseUntil = millis() + 500;
 }
 
 void DriveControl::run(bool on) {
@@ -114,24 +110,16 @@ void DriveControl::pollExtra() {
 }
 
 void DriveControl::loop() {
-  // Ohne verbautes Netzschuetz haengt der Umrichter dauerhaft am Netz. Dann
-  // muss unabhaengig vom (fiktiven) Relais gepollt werden, sonst gaebe es
-  // keine Fahrterkennung. Gesendet wird dabei nur READY (ohne ON_OFF1) --
-  // das kann keinen Motorstart ausloesen.
-  // Ist ein Schuetz verbaut, bleibt MAINS_OFF ein echter Zustand: Relais aus
-  // heisst Umrichter spannungsfrei, dann ist Pollen sinnlos.
-  if (!configGet().hasContactor) {
-    if (_state == DriveState::MAINS_OFF) _state = DriveState::READY;
-  } else if (!_relayOn) {
-    _state = DriveState::MAINS_OFF;
-    return;
+  // Reset-Impuls (XPS-AK) nach 500 ms beenden. Signed-Differenz -> rollover-fest.
+  if (_resetPulseUntil && (int32_t)(millis() - _resetPulseUntil) >= 0) {
+    relayWrite(false);
+    _resetPulseUntil = 0;
   }
 
-  if (_state == DriveState::BOOTING) {
-    if (millis() - _bootStart < DRIVE_BOOT_MS) return;
-    _state = DriveState::READY;
-  }
-
+  // Das Netz schaltet der externe (WLAN-)Automat; der ESP pollt IMMER. Ist der
+  // Umrichter aus (Automat aus oder XPS nicht freigegeben), antwortet USS nicht
+  // -> nach COMM_LOST_AFTER Fehlversuchen COMM_LOST. Ein Reset-Impuls gibt frei,
+  // dann kommt USS und der Zustand geht auf READY.
   if (millis() - _lastPoll < USS_POLL_MS) return;
   _lastPoll = millis();
 
@@ -183,9 +171,11 @@ uint32_t DriveControl::travelMs() const {
 }
 
 void DriveControl::setCreep(bool on) {
-  const uint16_t bit = 1u << 14;
-  uint16_t next = on ? (_testBits | bit) : (uint16_t)(_testBits & ~bit);
-  if (next != _testBits) { _testBits = next; applyControlWord(); }
+  if (on == _creepOn) return;
+  _creepOn = on;
+  // HIGH = volle Fahrt (PhotoMOS an, Kette zu), LOW = Schleichgang (Kette offen).
+  // Der Vorendschalter in derselben Kette kann Schleichgang unabhaengig erzwingen.
+  digitalWrite(PIN_CREEP, on ? LOW : HIGH);
 }
 
 
@@ -212,6 +202,17 @@ void DriveControl::stwPulseBit(uint8_t bit, uint8_t cycles) {
   _testBits = base;                       // nur das Impuls-Bit zuruecknehmen
   applyControlWord();
   _uss.exchange();
+}
+
+// Schleichgang-Reserve als Prozent der Strecke. Quelle ist eine Laengenangabe
+// in Metern, weil die sich am Bauwerk nachmessen laesst -- im Gegensatz zu einer
+// Zeit, die von Geschwindigkeit und Rampe abhaengt.
+static float reservePct(const Config& c) {
+  if (c.trackLengthM <= 0.1f) return 5.0f;      // Streckenlaenge unplausibel
+  float p = 100.0f * c.creepReserveM / c.trackLengthM;
+  if (p < 0.5f)  p = 0.5f;                      // sonst kommt der Schleichgang nie
+  if (p > 40.0f) p = 40.0f;                     // sonst kriecht der halbe Weg
+  return p;
 }
 
 void DriveControl::liftUp()   { stwPulseBit(12, 5); }
@@ -247,6 +248,13 @@ bool DriveControl::gotoPct(float target) {
   if (!c.gotoEnabled)          { _gotoErr = "Positionsfahrt deaktiviert"; return false; }
   if (target < 0.0f || target > 100.0f) { _gotoErr = "Ziel 0..100 %"; return false; }
   if (!_posKnown)              { _gotoErr = "Position unbekannt - erst eine Endlage anfahren"; return false; }
+  // Ohne gemessenes Streckenmass ist die Prozentangabe auf einer erfundenen Skala
+  // gerechnet (abgeleiteter Default). Eine Zielfahrt darauf zu stuetzen hiesse,
+  // an einer geschaetzten Stelle zu stoppen -- lieber ablehnen.
+  {
+    const bool distOk = (target > _posPct) ? c.distCalUp : c.distCalDown;
+    if (!distOk) { _gotoErr = "Strecke nicht vermessen - erst einmal Endlage zu Endlage fahren"; return false; }
+  }
   if (fault())                 { _gotoErr = "Stoerung steht an"; return false; }
   if (!commOk())               { _gotoErr = "keine USS-Kommunikation"; return false; }
 
@@ -256,10 +264,15 @@ bool DriveControl::gotoPct(float target) {
   _gotoTarget = target;
   _gotoActive = true;
   _gotoErr    = "";
-  // Zeitlimit grosszuegig: volle Strecke + 50 % Reserve. Greift nur, wenn
-  // Schaetzung UND Endschalter versagen -- dann ist Stoppen richtig.
+  // Zeitlimit als LETZTER Notnagel -- es greift erst, wenn Positionsschaetzung
+  // UND Endschalter versagen. Deshalb bewusst sehr grosszuegig: die gespeicherte
+  // Fahrzeit stammt aus einer Fahrt mit der damaligen Geschwindigkeit. Faehrt der
+  // Aufzug jetzt langsamer, ist die echte Fahrt laenger als die Messung, und ein
+  // knappes Limit wuerde die Zielfahrt mitten auf der Strecke abwuergen. Ein
+  // spaeter greifender Notnagel ist harmloser als ein staendiger Fehlausloeser --
+  // die harte Grenze ist ohnehin der Endschalter im Umrichter.
   uint32_t full = (diff > 0) ? c.travelMsUp : c.travelMsDown;
-  _travelLimitMs = full + full / 2 + 10000;
+  _travelLimitMs = full * 2 + 30000;
 
   if (diff > 0) liftUp(); else liftDown();
   return true;
@@ -269,6 +282,17 @@ void DriveControl::gotoAbort() {
   if (_gotoActive) { _gotoActive = false; _gotoTarget = 0.0f; }
   _travelLimitMs = 0;
   liftStop();
+}
+
+// Referenzfahrt scharfstellen. Position auf "unbekannt" setzen und das im NVS
+// persistieren -- so ueberlebt die Anforderung auch einen Reboot vor der naechsten
+// Fahrt. Kein Fahrbefehl: die naechste vom Nutzer ausgeloeste Fahrt schleicht dann
+// von Anfang an (siehe travelTick: !_posKnown -> setCreep) und referenziert sich an
+// der Endlage neu; danach wird posKnown=1 wieder gesichert.
+void DriveControl::requestHoming() {
+  _posKnown = false;
+  Config& c = configGet();
+  if (c.posKnown != 0) { c.posKnown = 0; configSave(c); }
 }
 
 void DriveControl::travelTick() {
@@ -353,18 +377,31 @@ void DriveControl::travelTick() {
         liftStop();
         return;
       }
-      uint32_t full = (_travelDir == Dir::UP) ? c.travelMsUp : c.travelMsDown;
-      float reservePct = full ? (100.0f * c.creepReserveMs / (float)full) : 5.0f;
-      if (!_creepAuto && rest <= reservePct) { setCreep(true); _creepAuto = true; }
+      if (!_creepAuto && rest <= reservePct(c)) { setCreep(true); _creepAuto = true; }
     }
 
+    // Umschaltpunkt zur Endlage ueber die RESTSTRECKE: geschwindigkeitsunabhaengig,
+    // ueberlebt jede Aenderung an Frequenz und Rampen.
+    //
+    // Fehlt die Voraussetzung -- Position nicht referenziert oder Streckenmass nie
+    // gemessen -- wird NICHT geschaetzt, sondern von Anfang an geschlichen.
+    // Begruendung: ohne bekannte Position ist unbekannt, wie weit es bis zur
+    // Endlage ist; der Wagen koennte einen Meter davor stehen. Die einzige sichere
+    // Annahme ist "koennte gleich da sein".
+    //
+    // Der frueher hier stehende Zeit-Fallback (travelMs - reserve) war dafuer
+    // untauglich und geradezu gefaehrlich: travelMs stammt aus einer Fahrt mit der
+    // DAMALIGEN Geschwindigkeit. Wurde die Geschwindigkeit erhoeht, ist die echte
+    // Fahrt kuerzer als der gespeicherte Umschaltpunkt -- der Schleichgang kam dann
+    // gar nicht mehr, und zwar lautlos. Er versagte also genau im Erhoehungsfall,
+    // fuer den er gedacht war. Nicht wieder einbauen.
     if (c.creepEnabled && !_creepAuto && _travelDir != Dir::NONE) {
-      uint32_t expected = (_travelDir == Dir::UP) ? c.travelMsUp : c.travelMsDown;
-      uint32_t switchAt = (expected > c.creepReserveMs)
-                        ? (expected - c.creepReserveMs) : 0;
-      if (millis() - _travelStart >= switchAt) {
-        setCreep(true);
-        _creepAuto = true;
+      const bool distOk = (_travelDir == Dir::UP) ? c.distCalUp : c.distCalDown;
+      if (_posKnown && distOk) {
+        float rest = (_travelDir == Dir::UP) ? (100.0f - _posPct) : _posPct;
+        if (rest <= reservePct(c)) { setCreep(true); _creepAuto = true; }
+      } else {
+        setCreep(true); _creepAuto = true;     // Position unbekannt -> langsam
       }
     }
     return;
@@ -382,23 +419,53 @@ void DriveControl::travelTick() {
   // pendeln statt zu konvergieren. Eine Kalibrierfahrt braucht darum
   // durchgehend volle Fahrt (Automatik aus oder Umschaltpunkt nie erreicht).
   // Die 2-s-Schwelle verwirft Tipp-Fahrten und Messfehler.
-  if (_startedAtEnd && endedAtEnd && !_creepAuto
-      && _travelDir != Dir::NONE && dur > 2000) {
+  const bool fullRun = _startedAtEnd && endedAtEnd
+                    && _travelDir != Dir::NONE && dur > 2000;
+  bool needSave = false;
+
+  if (fullRun && !_creepAuto) {
     uint32_t& stored = (_travelDir == Dir::UP) ? c.travelMsUp : c.travelMsDown;
     _lastTravelMs = dur;
     // Nur bei merklicher Abweichung ins NVS schreiben (Flash-Zyklen sparen)
     uint32_t diff = (dur > stored) ? (dur - stored) : (stored - dur);
     stored = dur;
     if (_travelDir == Dir::UP) _calibratedUp = true; else _calibratedDown = true;
-    if (diff > 500) configSave(c);
+    if (diff > 500) needSave = true;
   }
 
-  // Wegintegral der Vollfahrt als Streckenmass sichern (gleiche Bedingungen
-  // wie die Zeitmessung: echte Endlage-zu-Endlage-Fahrt, kein Schleichgang).
-  if (_startedAtEnd && endedAtEnd && !_creepAuto
-      && _travelDir != Dir::NONE && dur > 2000 && _distAcc > 1.0f) {
-    if (_travelDir == Dir::UP) c.distUp = _distAcc; else c.distDown = _distAcc;
+  // Wegintegral der Vollfahrt als Streckenmass sichern. Anders als die
+  // Zeitmessung darf das AUCH mit aktivem Schleichgang passieren: |f| dt ist
+  // geschwindigkeitsunabhaengig, langsamer heisst nur laenger. Genau deshalb
+  // schaukelt sich hier nichts auf -- die Strecke kalibriert sich bei jeder
+  // Vollfahrt nach, statt nur bei einer riskanten Fahrt mit voller Geschwindigkeit
+  // in den Endschalter.
+  if (fullRun && _distAcc > 1.0f) {
+    float&   stored = (_travelDir == Dir::UP) ? c.distUp    : c.distDown;
+    uint8_t& cal    = (_travelDir == Dir::UP) ? c.distCalUp : c.distCalDown;
+    // Plausibilitaet: eine einzelne Fehlmessung darf eine gute Kalibrierung
+    // nicht zerstoeren. Beim ersten Mal gibt es nichts zu schuetzen.
+    if (!cal || (_distAcc > stored * 0.5f && _distAcc < stored * 2.0f)) {
+      float diff = fabsf(_distAcc - stored);
+      stored = _distAcc;
+      cal    = 1;
+      if (diff > stored * 0.02f) needSave = true;   // erst ab 2 % ins NVS
+    }
   }
+
+  // Aktuelle Position mitsichern: nach der Fahrt steht der Wagen still (an einer
+  // Endlage oder mitten auf der Strecke, z. B. nach Zielfahrt/Stopp), die Position
+  // ist stabil. Beim naechsten Boot liest begin() sie zurueck -> keine
+  // Schleich-Referenzfahrt. Nur bei merklicher Aenderung schreiben (Flash sparen).
+  {
+    const uint8_t pk = _posKnown ? 1 : 0;
+    if (pk != c.posKnown || fabsf(_posPct - c.posPct) > 1.0f) {
+      c.posKnown = pk;
+      c.posPct   = _posPct;
+      needSave   = true;
+    }
+  }
+
+  if (needSave) configSave(c);
 
   if (_creepAuto) { setCreep(false); _creepAuto = false; }
   _gotoActive    = false;
@@ -414,8 +481,8 @@ void DriveControl::setTestBits(uint16_t mask) {
   applyControlWord();
 }
 
-// Einen USS-Zyklus erzwingen -- wie readParam() bewusst unabhaengig vom
-// Netzschuetz, damit der Test auch ohne mainsOn() laeuft.
+// Einen USS-Zyklus erzwingen (fuer statische Tests). Der Umrichter haengt am
+// externen Automaten; der ESP pollt ohnehin unabhaengig.
 bool DriveControl::pokeExchange() {
   applyControlWord();
   return _uss.exchange();

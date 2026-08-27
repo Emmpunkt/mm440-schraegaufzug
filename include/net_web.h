@@ -5,7 +5,7 @@
 // Startet WLAN (STA, Fallback AP) und den Webserver auf Port 80.
 // REST-API:
 //   GET  /api/status                        -> JSON-Gesamtstatus
-//   POST /api/cmd    {"cmd":"mains","on":true}
+//   POST /api/cmd    {"cmd":"reset"}          -> 500ms-Impuls, XPS-AK-Reset
 //                    {"cmd":"run","on":true}
 //                    {"cmd":"setpoint","hz":25.0}
 //                    {"cmd":"reverse","on":false}

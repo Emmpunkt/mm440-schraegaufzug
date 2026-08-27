@@ -21,6 +21,7 @@ struct UssStats {
   uint32_t timeouts = 0;
   uint32_t bccErrors = 0;
   uint32_t frameErrors = 0;
+  uint32_t rxBytes = 0;   // rohe empfangene Bytes (Diagnose: antwortet der Antrieb ueberhaupt?)
 };
 
 // PKW-Auftragskennungen (Master -> Slave)

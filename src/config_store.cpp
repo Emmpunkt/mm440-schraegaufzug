@@ -20,11 +20,21 @@ static void copyStr(char* dst, size_t n, const char* src) {
 // Vollfahrt automatisch durch den Messwert ersetzt.
 static constexpr uint16_t DEF_CREEP_RESERVE_MS = 4000;
 static constexpr uint32_t DEF_TRAVEL_MS        = 20000;
+// Strecke am 2026-07-18 nachgemessen. Reserve konservativ: lieber ein Stück
+// zu früh schleichen als zu spät -- zu spät heisst Endschalter überfahren.
+static constexpr float    DEF_TRACK_LENGTH_M   = 15.0f;
+static constexpr float    DEF_CREEP_RESERVE_M  = 1.0f;
 
 static void fillCreepDefaults(Config& c) {
   if (c.creepReserveMs == 0) c.creepReserveMs = DEF_CREEP_RESERVE_MS;
   if (c.travelMsUp     == 0) c.travelMsUp     = DEF_TRAVEL_MS;
   if (c.travelMsDown   == 0) c.travelMsDown   = DEF_TRAVEL_MS;
+  if (c.trackLengthM  <= 0.1f) c.trackLengthM  = DEF_TRACK_LENGTH_M;
+  if (c.creepReserveM <= 0.0f) c.creepReserveM = DEF_CREEP_RESERVE_M;
+  // distCalUp/Down bleiben bewusst auf 0: ein migrierter Blob enthaelt zwar
+  // distUp/distDown, aber die stammen aus dem abgeleiteten Default (Fahrzeit x
+  // 40 Hz) und nicht aus einer Messung. Erst eine echte Vollfahrt setzt das
+  // Flag -- bis dahin faellt die Automatik auf die Zeitmessung zurueck.
   // Startwert für das Wegintegral: Fahrzeit x angenommener Vollfahrt-Frequenz.
   // Grobe Näherung, wird bei der ersten Referenzfahrt durch die echte Messung
   // ersetzt. Ohne sie wäre der Positionsschieber bis dahin gar nicht nutzbar.

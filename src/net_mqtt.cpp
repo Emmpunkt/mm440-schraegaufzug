@@ -48,11 +48,11 @@ static void publishDiscovery() {
   // fuer Start/Stopp, und ein echtes Netzschuetz ist gar nicht verbaut.
   {
     struct Gone { const char* comp; const char* oid; };
-    // Netzschuetz ist bewusst NICHT dabei: aktuell nicht verbaut, soll aber
-    // nachgeruestet werden -- der Umrichter muss sich abschalten lassen,
-    // statt wochenlang ohne Nutzen unter Spannung zu stehen.
+    // Das alte Netzschuetz-"switch" wird geloescht: GPIO5 ist jetzt ein
+    // 500-ms-Reset-Impuls (XPS-AK-Quittierung), kein gehaltenes Schuetz mehr.
+    // Ersetzt durch den Button "reset" (siehe unten).
     static const Gone GONE[] = {
-      {"switch", "run"}, {"number", "setpoint"},
+      {"switch", "run"}, {"number", "setpoint"}, {"switch", "mains"},
     };
     for (uint8_t g = 0; g < sizeof(GONE)/sizeof(GONE[0]); g++) {
       String gt = String(HA_DISCOVERY_PREFIX) + "/" + GONE[g].comp + "/"
@@ -181,18 +181,19 @@ static void publishDiscovery() {
   }
 
   // ---------------- Netzschuetz ----------------
-  // Noch nicht verbaut (GPIO5 unbenutzt), aber zur Nachruestung vorgesehen:
-  // der Umrichter soll nicht dauerhaft unter Spannung stehen.
+  // Start / Not-Aus-Reset: HA-Button (momentan). Loest per GPIO5 einen 500-ms-
+  // Impuls auf den XPS-AK-Reset aus (parallel zum Handtaster) -- damit laesst sich
+  // der Aufzug vom Belade-Ende per HA einschalten. KEINE Sicherheitsfunktion: das
+  // XPS gibt nur frei, wenn keine Not-Aus-Lage ansteht, und Reset schaltet nur
+  // Leistung, keine Fahrt.
   {
     JsonDocument d; addDevice(d);
-    d["name"] = L("Netzschütz", "Mains contactor");
-    d["unique_id"] = String(devId) + "_mains";
-    d["state_topic"] = topic("state");
-    d["value_template"] = "{{ 'ON' if value_json.mains else 'OFF' }}";
-    d["command_topic"] = topic("cmd/mains");
-    d["icon"] = "mdi:electric-switch";
+    d["name"] = L("Start / Reset", "Start / reset");
+    d["unique_id"] = String(devId) + "_reset";
+    d["command_topic"] = topic("cmd/reset");
+    d["icon"] = "mdi:lock-reset";
     d["availability_topic"] = topic("availability");
-    pub("switch", "mains", d);
+    pub("button", "reset", d);
   }
 
   // ---------------- Aufzug: Fahrbefehle als Buttons ----------------
@@ -213,6 +214,19 @@ static void publishDiscovery() {
     pub("button", BTNS[i].oid, d);
   }
 
+  // ---------------- Referenzfahrt anfordern ----------------
+  // Setzt die Position auf "unbekannt" -> die naechste Fahrt schleicht bis zur
+  // Endlage und referenziert sich neu. Impuls-Button, kein autonomes Losfahren.
+  {
+    JsonDocument d; addDevice(d);
+    d["name"] = L("Referenzfahrt anfordern", "Request homing");
+    d["unique_id"] = String(devId) + "_homing";
+    d["command_topic"] = topic("cmd/homing");
+    d["icon"] = "mdi:map-marker-question";
+    d["availability_topic"] = topic("availability");
+    pub("button", "homing", d);
+  }
+
   // ---------------- Schleichgang-Automatik ----------------
   {
     JsonDocument d; addDevice(d);
@@ -230,10 +244,10 @@ static void publishDiscovery() {
     d["name"] = L("Reserve vor Endlage", "Reserve before limit");
     d["unique_id"] = String(devId) + "_reserve";
     d["state_topic"] = topic("state");
-    d["value_template"] = "{{ (value_json.travel.cfg_reserve_ms / 1000) | round(1) }}";
+    d["value_template"] = "{{ value_json.travel.cfg_reserve_m | round(1) }}";
     d["command_topic"] = topic("cmd/reserve");
-    d["min"] = 0.5; d["max"] = 30; d["step"] = 0.5;
-    d["unit_of_measurement"] = "s"; d["mode"] = "box";
+    d["min"] = 0.1; d["max"] = 10; d["step"] = 0.1;
+    d["unit_of_measurement"] = "m"; d["mode"] = "box";
     d["entity_category"] = "config";
     d["availability_topic"] = topic("availability");
     pub("number", "reserve", d);
@@ -305,10 +319,12 @@ static void publishDiscovery() {
     d["name"] = L("Zielposition", "Target position");
     d["unique_id"] = String(devId) + "_goto";
     d["state_topic"] = topic("state");
-    d["value_template"] = "{{ value_json.travel.goto_target | round(0) }}";
+    d["value_template"] = "{{ value_json.travel.goto_target_m | round(1) }}";
     d["command_topic"] = topic("cmd/goto");
-    d["min"] = 0; d["max"] = 100; d["step"] = 1;
-    d["unit_of_measurement"] = "%"; d["mode"] = "slider";
+    // Endanschlag = Streckenlaenge zum Zeitpunkt der Discovery. Wird die Laenge
+    // spaeter geaendert, zieht der Schieber erst beim naechsten MQTT-Reconnect nach.
+    d["min"] = 0; d["max"] = configGet().trackLengthM; d["step"] = 0.1;
+    d["unit_of_measurement"] = "m"; d["mode"] = "slider";
     d["icon"] = "mdi:elevator";
     d["availability_topic"] = topic("availability");
     pub("number", "goto", d);
@@ -325,6 +341,31 @@ static void publishDiscovery() {
     d["icon"] = "mdi:elevator-passenger";
     d["availability_topic"] = topic("availability");
     pub("sensor", "pos", d);
+  }
+  {
+    JsonDocument d; addDevice(d);
+    d["name"] = L("Position (Meter)", "Position (metres)");
+    d["unique_id"] = String(devId) + "_posm";
+    d["state_topic"] = topic("state");
+    d["value_template"] =
+      "{{ value_json.travel.pos_m | round(2) if value_json.travel.pos_known else 'unknown' }}";
+    d["unit_of_measurement"] = "m"; d["state_class"] = "measurement";
+    d["icon"] = "mdi:arrow-expand-vertical";
+    d["availability_topic"] = topic("availability");
+    pub("sensor", "posm", d);
+  }
+  {
+    // Diagnose: laeuft die Automatik wegbasiert oder nur im Zeit-Fallback?
+    // Der Unterschied ist sicherheitsrelevant genug, um ihn sichtbar zu machen.
+    JsonDocument d; addDevice(d);
+    d["name"] = L("Streckenmessung gültig", "Distance calibrated");
+    d["unique_id"] = String(devId) + "_distcal";
+    d["state_topic"] = topic("state");
+    d["value_template"] = "{{ 'ON' if value_json.travel.creep_by_path else 'OFF' }}";
+    d["entity_category"] = "diagnostic";
+    d["icon"] = "mdi:ruler";
+    d["availability_topic"] = topic("availability");
+    pub("binary_sensor", "distcal", d);
   }
   {
     JsonDocument d; addDevice(d);
@@ -364,7 +405,6 @@ static void publishParams() {
 static void publishState() {
   JsonDocument d;
   d["state"] = driveStateName(drv->state());
-  d["mains"] = drv->mainsRelay();
   d["running"] = drv->running();
   d["fault"] = drv->fault();
   d["alarm"] = drv->alarm();
@@ -396,10 +436,15 @@ static void publishState() {
     t["end_unten"]      = drv->endUnten();
     t["cfg_enabled"]    = (bool)c.creepEnabled;
     t["cfg_reserve_ms"] = c.creepReserveMs;
+    t["cfg_reserve_m"]  = c.creepReserveM;
+    t["cfg_track_m"]    = c.trackLengthM;
+    t["creep_by_path"]  = drv->creepByPath();
     t["pos_known"]      = drv->posKnown();
     t["pos_pct"]        = drv->posPct();
+    t["pos_m"]          = drv->posM();
     t["goto_active"]    = drv->gotoActive();
     t["goto_target"]    = drv->gotoTarget();
+    t["goto_target_m"]  = drv->gotoTarget() / 100.0f * c.trackLengthM;
     t["cfg_goto"]       = (bool)c.gotoEnabled;
     t["cfg_up_ms"]      = c.travelMsUp;
     t["cfg_down_ms"]    = c.travelMsDown;
@@ -413,7 +458,7 @@ static void onMessage(char* t, byte* payload, unsigned int len) {
   String pl; pl.reserve(len);
   for (unsigned int i = 0; i < len; i++) pl += (char)payload[i];
 
-  if (tp == topic("cmd/mains"))    { pl == "ON" ? drv->mainsOn() : drv->mainsOff(); }
+  if (tp == topic("cmd/reset"))    { drv->resetPulse(); }   // HA-Button-Press
   else if (tp == topic("cmd/run")) { drv->run(pl == "ON"); }
   else if (tp == topic("cmd/setpoint")) { drv->setSetpointHz(pl.toFloat()); }
   else if (tp == topic("cmd/ack")) { drv->ackFault(); }
@@ -425,23 +470,27 @@ static void onMessage(char* t, byte* payload, unsigned int len) {
     else if (pl == "down") drv->liftDown();
     else if (pl == "stop") drv->gotoAbort();   // stoppt + bricht Zielfahrt ab
   }
-  else if (tp == topic("cmd/goto")) { drv->gotoPct(pl.toFloat()); }
+  else if (tp == topic("cmd/goto")) {           // Nutzlast jetzt in Metern
+    const Config& c = configGet();
+    if (c.trackLengthM > 0.1f) drv->gotoPct(pl.toFloat() / c.trackLengthM * 100.0f);
+  }
   else if (tp == topic("cmd/gotoen")) {
     Config& c = configGet();
     c.gotoEnabled = (pl == "ON") ? 1 : 0;
     if (!c.gotoEnabled) drv->gotoAbort();
     configSave(c);
   }
+  else if (tp == topic("cmd/homing")) { drv->requestHoming(); }
   else if (tp == topic("cmd/auto")) {
     Config& c = configGet();
     c.creepEnabled = (pl == "ON") ? 1 : 0;
     configSave(c);
   }
   else if (tp == topic("cmd/reserve")) {
-    long ms = lroundf(pl.toFloat() * 1000.0f);
-    if (ms >= 500 && ms <= 30000) {
+    float m = pl.toFloat();                    // jetzt in Metern, nicht Sekunden
+    if (m >= 0.1f && m <= 10.0f) {
       Config& c = configGet();
-      c.creepReserveMs = (uint16_t)ms;
+      c.creepReserveM = m;
       configSave(c);
     }
   }

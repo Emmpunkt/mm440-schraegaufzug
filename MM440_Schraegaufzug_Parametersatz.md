@@ -146,8 +146,23 @@ schreiben und per Read-back verifizieren (Abschnitt „USS-Schreibhinweise").
 
 | PNU   | IND | Wert | Typ | Bemerkung |
 |-------|-----|------|-----|-----------|
-| P1237 | 0   | 2    | U16 | Chopper aktiv (Einschaltdauer je nach R) |
+| P1237 | 0   | 2    | U16 | Chopper aktiv — ⚠️ **ED nicht gegen den Widerstand geprüft**, siehe unten |
 | P1240 | 0   | 0    | U16 | Vdc-max-Regler AUS |
+
+> 🛑 **Bremswiderstand passt nicht — vor Betrieb unter Last tauschen.**
+> Gerät ist Baugröße **A**, 380–480 V (`r0208` = 400 V, `r0206` = 1,5 kW).
+> Vorgabe laut Siemens *MM4App_011, Table 1*: **`6SE6400-4BD11-0AA0`, R_min 390 Ω**,
+> 100 W dauernd, 1800 W Spitze, 840 V. Verbaut ist `6SE6400-4BC05-0AA0` mit
+> **180 Ω** — ein 200–240-V-Typ (max. 420 V) und weniger als der halbe
+> Mindestwiderstand. Das gefährdet den **Chopper-Transistor**, nicht nur den
+> Widerstand. Details und Ursache des Irrtums in `PROJEKT-KONTEXT.md`.
+>
+> **`P1237`:** Stufen sind 5/10/20/50/100 %. `2` = **10 %**; Siemens gibt für seine
+> Bremswiderstände **5 %** vor (12,0 s ein / 228 s aus) → Wert gehört auf **`1`**.
+> Werksdefault wäre `0` (Chopper aus).
+>
+> Zusätzlich den Thermoschalter des Widerstands (T1/T2) in den Schützkreis legen —
+> der schützt unabhängig von diesen Einstellungen.
 
 ## 9. OFF2/OFF3/Impulsfreigabe — MÜSSEN „Fest-1" sein
 
@@ -180,14 +195,41 @@ Regeln:
 - Schreib-Reihenfolge = Abschnittsreihenfolge 0 → 9. Phase 2 zwischen
   `P0010 = 1` und `P0010 = 0` klammern.
 
-**BiCo-Codierung (offen/zu verifizieren):** Die als „pnnnn.bit" markierten Werte
-(Abschnitt 5, 6 und P0731) sind KEINE reinen Zahlen. Der MM440 speichert sie als
-codierten 32-Bit-Wert. Diese Codierung ist hier NICHT gesichert hinterlegt.
-Vorgehen:
-1. Einen dieser Parameter einmal am BOP setzen (z. B. `P0840 = 2821.0`),
-2. per USS zurücklesen, den Rohwert notieren,
-3. daraus die Codierungsregel ableiten und für die übrigen BiCo-PNU anwenden,
-4. jeden BiCo-Schreibvorgang per Read-back bestätigen.
+**BiCo-Codierung (verifiziert 2026-07-20):** Die als „pnnnn.bit" markierten Werte
+(Abschnitt 5, 6 und P0731) sind KEINE reinen Zahlen, sondern ein codierter
+32-Bit-Wert. Die Codierung ist:
+
+```
+Wert = (Parameternummer << 16) | Bitnummer
+
+  Bits 31..16 = PNU (die Zahl vor dem Punkt, dezimal)
+  Bits 15..0  = Bit (die Ziffer nach dem Punkt, HEXADEZIMAL)
+```
+
+Am lebenden Antrieb per USS zurückgelesen:
+
+| Parameter | Rohwert (Ganzzahl) | hex | ergibt | Soll |
+|---|---|---|---|---|
+| `P0731` | `3407884` | `0x0034000C` | `52.C` | `52.C` ✅ |
+| `P0840` | `184877056` | `0x0B050000` | `2821.0` | `2821.0` ✅ |
+
+Zwei unabhängige Messungen, unterschiedliche Größenordnung der PNU (52 bzw. 2821,
+letztere > 2048 → prüft die vollen 16 Bit) und unterschiedliche Bitlage (0xC bzw. 0).
+
+⚠️ **Die Ziffer nach dem Punkt ist hex, nicht dezimal.** `52.C` = Bit 12, nicht 12
+als Dezimalziffer verwechseln. Bei Bits ≥ 10 (A–F) führt eine Dezimal-Interpretation
+zu einem stillen Fehlverweis auf einen falschen Binektor.
+
+Decodierung für Anzeige:
+
+```c
+snprintf(buf, sizeof buf, "%u.%X", (unsigned)(v >> 16), (unsigned)(v & 0xFFFF));
+```
+
+Weiterhin gilt: **jeden BiCo-Schreibvorgang per Read-back bestätigen** und bei
+Abweichung stoppen. Die Formel ist aus zwei Messpunkten abgeleitet — sie deckt
+Sonderfälle wie die „Fest-0/Fest-1"-Werte (`P0844`/`P0848`/`P0852` = 1) *nicht* ab;
+diese sind vermutlich anders codiert und noch nicht gegengelesen.
 
 Alternativ (pragmatisch): die ~14 BiCo-Zeilen aus Abschnitt 5/6 + P0731 am BOP
 eintippen, den kompletten numerischen Rest über USS. Weniger Bring-up-Risiko.

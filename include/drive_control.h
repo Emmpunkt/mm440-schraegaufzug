@@ -25,8 +25,11 @@ public:
   void loop();                       // zyklisch aus main-loop aufrufen
 
   // Befehle
-  void mainsOn();
-  void mainsOff();                   // stoppt vorher den Motor
+  // Not-Aus-Reset / Start: 500-ms-Impuls auf GPIO5, parallel zum Handtaster am
+  // XPS-AK-Sicherheitsrelais. Nur eine ANFORDERUNG -- das XPS gibt nur frei, wenn
+  // keine Not-Aus-Lage ansteht, und ein Reset schaltet nur Leistung, keine Fahrt.
+  // Das Netz selbst schaltet der externe (WLAN-)Automat, nicht mehr der ESP.
+  void resetPulse();
   void run(bool on);                 // EIN/AUS1
   void setSetpointHz(float hz);      // begrenzt auf SETPOINT_MIN/MAX
   void reverse(bool rev);
@@ -34,7 +37,7 @@ public:
 
   // Status
   DriveState state() const { return _state; }
-  bool  mainsRelay() const { return _relayOn; }
+  bool  resetActive() const { return _resetPulseUntil != 0; } // Reset-Impuls laeuft
   bool  running() const;
   bool  fault() const;
   bool  alarm() const;
@@ -66,11 +69,13 @@ public:
   uint16_t stw() const { return _uss.stw(); }
   bool pokeExchange();               // einen USS-Zyklus erzwingen
 
-  // --- Schleichgang (Plan-Schritt 3) -----------------------------------
-  // Schleichgang = STW-Bit 14 -> FFB waehlt FF2 (P1002) statt FF1 (P1001).
-  // KEIN Fahrbefehl: das Bit kann fuer sich genommen keine Fahrt ausloesen.
+  // --- Schleichgang (Plan-Schritt 3, seit 2026-07-20 ueber Hardware) ---
+  // Schleichgang laeuft nicht mehr ueber STW-Bit 14, sondern ueber PIN_CREEP:
+  // LOW = PhotoMOS aus -> Vorendschalter-Kette offen -> MM440-DIN6 Low -> FFB
+  // waehlt FF2 (P1002) statt FF1 (P1001). Der Vorendschalter liegt in derselben
+  // Kette und erzwingt Schleichgang autark, auch ohne ESP. KEIN Fahrbefehl.
   void setCreep(bool on);
-  bool creep() const { return (_testBits & (1u << 14)) != 0; }
+  bool creep() const { return _creepOn; }
 
   // Fahrterkennung / Zeitmessung
   enum class Dir : uint8_t { NONE = 0, UP, DOWN };
@@ -92,6 +97,16 @@ public:
   // letzte Referenzierung.
   bool  posKnown() const { return _posKnown; }
   float posPct()   const { return _posPct; }
+  float posM()     const { return _posPct / 100.0f * configGet().trackLengthM; }
+  // Ist der wegbasierte Umschaltpunkt einsatzbereit? Braucht eine referenzierte
+  // Position UND ein gemessenes Streckenmass fuer die jeweilige Richtung.
+  // Sonst laeuft die Automatik im alten Zeitmodus (siehe travelTick()).
+  bool  distCal(Dir d) const {
+    return (d == Dir::UP) ? configGet().distCalUp : configGet().distCalDown;
+  }
+  bool  creepByPath() const {
+    return _posKnown && configGet().distCalUp && configGet().distCalDown;
+  }
   bool  gotoActive() const { return _gotoActive; }
   float gotoTarget() const { return _gotoTarget; }
   const char* gotoError() const { return _gotoErr; }
@@ -99,6 +114,12 @@ public:
   // Zielfahrt starten. false = abgelehnt (Grund steht in gotoError()).
   bool gotoPct(float target);
   void gotoAbort();                  // Zielfahrt abbrechen + Stopp senden
+
+  // Referenzfahrt manuell scharfstellen: Position auf "unbekannt" setzen und
+  // das im NVS persistieren. Die naechste vom Nutzer ausgeloeste Fahrt schleicht
+  // dann von Anfang an bis zur Endlage und referenziert sich dort neu. KEIN
+  // autonomes Losfahren -- nur der naechste Fahrbefehl wird zur Referenzfahrt.
+  void requestHoming();
 
   void liftUp();                     // Fahrbefehle als STW-Impuls
   void liftDown();
@@ -115,8 +136,9 @@ private:
   void stwPulseBit(uint8_t bit, uint8_t cycles);
 
   UssMaster _uss;
-  DriveState _state = DriveState::MAINS_OFF;
+  DriveState _state = DriveState::BOOTING;
   bool _relayOn = false;
+  uint32_t _resetPulseUntil = 0;     // Ende des GPIO5-Reset-Impulses (0 = inaktiv)
   bool _runRequest = false;
   bool _reverse = false;
   float _setpointHz = 0.0f;
@@ -125,6 +147,7 @@ private:
   float _setpointMaxHz = 50.0f;
   uint8_t _ackCycles = 0;            // Quittier-Flanke über n Zyklen
   uint16_t _testBits = 0;            // Zusatzbits im STW (r2036-Feasibility)
+  bool _creepOn = true;              // Schleichgang-Ausgang; true = schleichen (sicherer Default)
 
   // Schleichgang-Automatik
   uint16_t _din = 0xFFFF;            // r0722, Default: alles "frei"

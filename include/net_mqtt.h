@@ -9,7 +9,7 @@
 // Topics (MQTT_BASE = "mm440"):
 //   mm440/availability            online/offline (LWT)
 //   mm440/state                   JSON-Status (retained, alle POLL-Zyklen)
-//   mm440/cmd/mains               ON/OFF   -> Netzschütz
+//   mm440/cmd/reset               (Button) -> 500ms-Impuls, XPS-AK-Reset/Start
 //   mm440/cmd/run                 ON/OFF   -> Motor
 //   mm440/cmd/setpoint            Float Hz
 //   mm440/cmd/ack                 beliebige Payload -> Störung quittieren

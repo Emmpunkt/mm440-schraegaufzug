@@ -24,7 +24,13 @@ struct DriveParam {
 };
 
 static const DriveParam DRIVE_PARAMS[] = {
-  {1001, "speed_full",  "Fahrgeschwindigkeit",     "Travel speed",  "Hz", 5.0f, 60.0f, 1.0f},
+  // Obergrenze = P1082 (f_max, am Gerät 85 Hz). Hoeher einzustellen brachte
+  // nichts, der Umrichter begrenzt ohnehin. Ab P0310 = 50 Hz laeuft der Motor im
+  // FELDSCHWAECHBEREICH: verfuegbares Moment faellt ~1/f, das Kippmoment ~1/f².
+  // Beim Aufzug ist das Lastmoment aber konstant (Schwerkraft) -- die Reserve
+  // schrumpft also mit steigender Frequenz. Vor Dauerbetrieb > 60 Hz einen
+  // Lasttest fahren und dabei r0027 (Strom) und den Gleichlauf beobachten.
+  {1001, "speed_full",  "Fahrgeschwindigkeit",     "Travel speed",  "Hz", 5.0f, 85.0f, 1.0f},
   {1002, "speed_creep", "Schleichgeschwindigkeit", "Creep speed",   "Hz", 2.0f, 30.0f, 0.5f},
   {1120, "ramp_up",     "Anfahrrampe",             "Accel ramp",    "s",  0.5f, 20.0f, 0.1f},
   {1121, "ramp_down",   "Bremsrampe",              "Decel ramp",    "s",  0.1f, 20.0f, 0.1f},

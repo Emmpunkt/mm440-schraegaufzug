@@ -37,11 +37,39 @@ struct Config {
   float    distDown;       // dito abwärts
   uint8_t  gotoEnabled;    // Positionsfahrt erlaubt (0/1)
 
+  // --- Wegbasierter Umschaltpunkt --------------------------------------
+  // Der Schleichgang beginnt bei einer festen REST-STRECKE, nicht nach einer
+  // festen Zeit. Entscheidend ist, dass das Wegintegral geschwindigkeits-
+  // unabhängig ist: eine Kalibrierfahrt bei 20 Hz liefert denselben Hz·s-Wert
+  // wie eine bei 50 Hz. Damit überlebt die Kalibrierung jede Änderung an
+  // P1001/P1120/P1121 — die alte Zeitmessung tat das nicht und war nach jeder
+  // Geschwindigkeitsänderung wertlos.
+  float    trackLengthM;   // Streckenlänge [m], nur für Anzeige und Umrechnung
+  float    creepReserveM;  // Schleichgang ab dieser Reststrecke [m]
+  uint8_t  distCalUp;      // distUp stammt aus echter Messung, nicht aus Default
+  uint8_t  distCalDown;    // dito abwärts
+
   // Ist ein echtes Netzschütz verbaut? Aktuell nein (GPIO5 unbenutzt), soll
   // aber nachgerüstet werden. Solange 0, läuft der USS-Poller unabhängig vom
   // Relais-Zustand — sonst gäbe es ohne "Netz ein" gar keine Fahrterkennung.
   // Sobald ein Schütz da ist: auf 1 setzen, dann gilt Relais aus = kein Poll.
   uint8_t  hasContactor;
+
+  // WLAN-Sendeleistung als wifi_power_t-Rohwert (Viertel-dBm): 78=19.5dBm(max),
+  // 60=15, 44=11, 20=5, 8=2 dBm. 0 = nicht setzen (Treiber-Default/Max).
+  // Der ESP32-C3 Super Mini hat eine schlecht angepasste PCB-Antenne; reduzierte
+  // Leistung kann den Link paradoxerweise verbessern. Über UI live einstellbar.
+  int8_t   wifiTxPower;
+
+  // --- Persistierte Position (ueberlebt Aus-/Einschalten) --------------
+  // Ohne diese Felder war die Position nur im RAM: nach jedem Boot
+  // pos_known=false -> der Wagen schlich von Fahrtbeginn an bis zur Endlage
+  // (stoerende Referenzfahrt). Jetzt wird die zuletzt bekannte Position bei
+  // jedem Fahrtende gesichert und beim Boot zurueckgelesen. Die Bremse haelt
+  // den Wagen spannungslos an Ort und Stelle -> der Wert stimmt beim naechsten
+  // Einschalten. Alte NVS-Blobs liefern posKnown=0 -> sicheres Altverhalten.
+  uint8_t  posKnown;       // 1 = gespeicherte Position gueltig
+  float    posPct;         // zuletzt bekannte Position [%], 0..100
 };
 
 void    configLoad();               // NVS -> globales Config; ungültig => Defaults

@@ -69,6 +69,7 @@ bool UssMaster::transact(uint16_t pke, uint16_t ind, uint16_t pwe1, uint16_t pwe
       if (millis() - t0 > USS_REPLY_TIMEOUT_MS) { timedOut = true; break; }
       if (!_ser->available()) { yield(); continue; }
       uint8_t b = _ser->read();
+      _stats.rxBytes++;                        // jedes rohe Byte zaehlen (Diagnose)
       if (got == 0 && b != 0x02) continue;    // auf STX synchronisieren
       rx[got++] = b;
     }

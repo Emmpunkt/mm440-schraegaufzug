@@ -34,9 +34,9 @@ Endschalter und Bremse selbst bewerten.
 
 | Funktion | Beschreibung |
 |---|---|
-| **Schleichgang** | Der ESP misst die Fahrzeit Endlage→Endlage und schaltet kurz vor dem Ziel selbsttätig auf eine zweite Festfrequenz. Der Wagen kommt langsam an — kurzer Bremsweg, kein Überfahren. |
+| **Schleichgang** | Der ESP schaltet eine einstellbare Reststrecke vor der Endlage selbsttätig auf eine zweite Festfrequenz. Der Wagen kommt langsam an — kurzer Bremsweg, kein Überfahren. |
 | **Fernsteuerung** | Auf / Ab / Stopp über Web-UI und Home Assistant, parallel zu den vorhandenen Tastern und **hinter** allen Sicherheitsgattern. |
-| **Positionsfahrt** | Schieberegler 0–100 % der Strecke. Position wird aus dem Wegintegral der Istfrequenz geschätzt und an jeder Endlage neu referenziert. |
+| **Positionsfahrt** | Schieberegler in Metern. Position wird aus dem Wegintegral der Istfrequenz geschätzt und an jeder Endlage neu referenziert. |
 | **Fahrparameter** | Geschwindigkeiten, Rampen und Bremsenzeiten unter Klarnamen — ohne P-Nummern zu kennen. |
 | **Rückmeldung** | Richtung, Fahrzeit, Schleichgang, Endlagen — auch bei Tasterfahrten, weil der Zustand aus dem Umrichter gelesen wird. |
 | **Diagnose** | Istfrequenz, Motorstrom, Zwischenkreis- und Ausgangsspannung, Stör-/Warntexte im Klartext, WLAN-Signal, USS-Statistik. |
@@ -126,8 +126,9 @@ POST /api/drivecfg  {"save":true}         RAM → EEPROM (P0971)
 GET  /api/drive?cmd=up|down|stop
 GET  /api/drive?cmd=creep_on|creep_off
 GET  /api/drive?cmd=auto_on|auto_off
-GET  /api/drive?cmd=reserve&ms=4000
-GET  /api/drive?cmd=goto&pct=50
+GET  /api/drive?cmd=reserve&m=1.0     Schleichgang-Reserve vor der Endlage
+GET  /api/drive?cmd=tracklen&m=15     Streckenlänge
+GET  /api/drive?cmd=goto&m=7.5        Ziel in Metern (alternativ &pct=50)
 GET  /api/param?pnu=2010&idx=0            Rohzugriff auf beliebige Parameter
 POST /api/param     {"pnu":1120,"idx":0,"value":10,"dw":false}
 ```
@@ -150,6 +151,11 @@ Beim Bauen sind ein paar Dinge teuer erarbeitet worden. Wer Ähnliches vorhat:
   sofort neu. Genau so ist hier ein Wagen auf Block gefahren. Fahrsignale deshalb
   immer nur pulsen, und Nocken so bauen, dass sie betätigt bleiben.
 - **Fahrparameter nie bei laufendem Antrieb schreiben** — sie wirken sofort.
+- **Umschaltpunkte über den Weg definieren, nicht über die Zeit.** Eine gemessene
+  Fahrzeit ist nach der nächsten Geschwindigkeitsänderung wertlos. Das Wegintegral
+  `|f_ist| dt` ist dagegen geschwindigkeitsunabhängig — langsamer heißt nur länger.
+  Damit lässt sich gefahrlos bei niedriger Geschwindigkeit kalibrieren, und der
+  Wert gilt anschließend bei voller Fahrt.
 - **Einzelmessungen über USS sind nicht atomar.** Jeder Parameter ist ein eigenes
   Telegramm; wer fünf Werte liest, hat 1,5 s Zeitversatz in einer Zeile. Für
   Beweise den Eingang stabil halten und mehrfach messen.
