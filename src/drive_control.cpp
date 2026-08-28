@@ -397,11 +397,22 @@ void DriveControl::travelTick() {
     // fuer den er gedacht war. Nicht wieder einbauen.
     if (c.creepEnabled && !_creepAuto && _travelDir != Dir::NONE) {
       const bool distOk = (_travelDir == Dir::UP) ? c.distCalUp : c.distCalDown;
+      bool wantCreep;
       if (_posKnown && distOk) {
         float rest = (_travelDir == Dir::UP) ? (100.0f - _posPct) : _posPct;
-        if (rest <= reservePct(c)) { setCreep(true); _creepAuto = true; }
+        wantCreep = (rest <= reservePct(c));
       } else {
-        setCreep(true); _creepAuto = true;     // Position unbekannt -> langsam
+        wantCreep = true;                      // Position unbekannt -> langsam
+      }
+      if (wantCreep) {
+        setCreep(true); _creepAuto = true;     // in die Endlagen-Reserve eingetreten -> latchen
+      } else {
+        // Ausserhalb der Reserve die volle Fahrt AKTIV herstellen. Ohne diese Zeile
+        // behaelt der Schleichgang-Ausgang nur seinen letzten Zustand -- und der ist
+        // nach dem Booten Schleichgang (siehe begin()). Genau daran lag es, dass die
+        // erste Fahrt nach dem Einschalten (beim Parken oben: die Abwaertsfahrt)
+        // komplett im Schleichgang lief, obwohl die Position bekannt war.
+        setCreep(false);
       }
     }
     return;
