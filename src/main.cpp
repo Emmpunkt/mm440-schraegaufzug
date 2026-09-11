@@ -5,6 +5,7 @@
 #include "drive_control.h"
 #include "net_web.h"
 #include "net_mqtt.h"
+#include "remote_rx.h"
 
 static DriveControl drive;
 static bool otaReady = false;      // OTA nur im STA-Modus aktiv
@@ -31,6 +32,9 @@ void setup() {
     if (strlen(OTA_PASSWORD) > 0) ArduinoOTA.setPassword(OTA_PASSWORD);
     ArduinoOTA.begin();
     otaReady = true;
+    // Akku-Fernbedienung per ESP-NOW. Nur im STA-Modus: dann folgt ESP-NOW dem
+    // Kanal des Access Points, den die Fernbedienung durchprobiert.
+    remoteBegin(drive);
   }
 
   Serial.printf("Web: http://%s  (%s)  OTA:%s\n", wifiIp().c_str(),
@@ -40,6 +44,7 @@ void setup() {
 void loop() {
   if (otaReady) ArduinoOTA.handle();   // OTA-Updates über WLAN
   drive.loop();     // PZD-Zyklus, Zustandsmaschine
+  remoteLoop();     // Befehle der Akku-Fernbedienung (ESP-NOW)
   webLoop();        // HTTP
   mqttLoop();       // MQTT/HA
 }

@@ -17,3 +17,6 @@ platformio_local.ini
 CLAUDE.md
 PROJEKT-KONTEXT.md
 .claude/
+
+# Gemeinsamer Schluessel mit der Akku-Fernbedienung (ESP-NOW-HMAC)
+include/fb_secret.h

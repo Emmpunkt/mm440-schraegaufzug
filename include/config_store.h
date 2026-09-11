@@ -70,6 +70,12 @@ struct Config {
   // Einschalten. Alte NVS-Blobs liefern posKnown=0 -> sicheres Altverhalten.
   uint8_t  posKnown;       // 1 = gespeicherte Position gueltig
   float    posPct;         // zuletzt bekannte Position [%], 0..100
+
+  // --- Akku-Fernbedienung (ESP-NOW, siehe remote_rx.cpp) ---------------
+  // 1 = Auf/Ab per Fernbedienung erlaubt. Alte NVS-Blobs liefern 0 = gesperrt:
+  // nach dem Update bewusst AUS, bis der Nutzer am Aufzug einschaltet.
+  // Stopp von der Fernbedienung wirkt unabhaengig davon immer.
+  uint8_t  remoteEnabled;
 };
 
 void    configLoad();               // NVS -> globales Config; ungültig => Defaults
