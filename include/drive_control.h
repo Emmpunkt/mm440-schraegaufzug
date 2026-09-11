@@ -133,7 +133,7 @@ private:
   void pollExtra();                  // rotierender PKW-Zusatz-Read
   void travelTick();                 // Fahrterkennung + Schleichgang-Automatik
   void posTick(uint32_t nowMs);      // Positionsschaetzung fortschreiben
-  void stwPulseBit(uint8_t bit, uint8_t cycles);
+  void stwPulseBit(uint8_t bit, uint32_t ms);   // Impuls mit Mindestdauer [ms]
 
   UssMaster _uss;
   DriveState _state = DriveState::BOOTING;

@@ -194,11 +194,26 @@ void DriveControl::setCreep(bool on) {
 //  Zusaetzlich greift ein Zeit-Limit (siehe _travelLimitMs).
 // ============================================================
 
-void DriveControl::stwPulseBit(uint8_t bit, uint8_t cycles) {
+// Impulsdauer der STW-Fahrbits (Auf 12 / Ab 15 / Stopp 13).
+// Die freien Funktionsbloecke im MM440 (XOR -> RS-FF) werden nicht laufend, sondern in
+// festen Zeitscheiben berechnet (MM4: Groessenordnung 128 ms). Frueher hielt der Impuls
+// 5 bzw. 10 USS-Zyklen = ca. 50-100 ms bzw. 100-200 ms und fiel bei Auf/Ab immer wieder
+// zwischen zwei Abtastungen -> "Auf/Ab startet intermittierend nicht" (Fahrtest 2026-07,
+// Fernbedienungstest 2026-09-11; Stopp mit 10 Zyklen fiel praktisch nie aus).
+// Jetzt zeitbasiert >= 2 Zeitscheiben. Das bleibt ein kurzer Impuls, KEIN Dauerpegel
+// (Arbeitsregel 2b): aus dem Stand kann der Wagen in 300 ms keinen Endschalter-Nocken
+// erreichen und ueberfahren; steht er am Endschalter, gewinnt dessen Reset (reset-dominant).
+static constexpr uint32_t STW_PULSE_MS = 300;
+
+void DriveControl::stwPulseBit(uint8_t bit, uint32_t ms) {
   uint16_t base = _testBits;
   _testBits = base | (uint16_t)(1u << bit);
   applyControlWord();
-  for (uint8_t i = 0; i < cycles; i++) _uss.exchange();
+  uint32_t t0 = millis();
+  uint8_t n = 0;
+  // Telegramme mit gesetztem Bit, bis die Mindestdauer um ist (mind. 3 Stueck,
+  // falls millis() sehr grob laeuft). Ein USS-Timeout verlaengert den Impuls nur.
+  do { _uss.exchange(); n++; } while ((millis() - t0) < ms || n < 3);
   _testBits = base;                       // nur das Impuls-Bit zuruecknehmen
   applyControlWord();
   _uss.exchange();
@@ -215,9 +230,9 @@ static float reservePct(const Config& c) {
   return p;
 }
 
-void DriveControl::liftUp()   { stwPulseBit(12, 5); }
-void DriveControl::liftDown() { stwPulseBit(15, 5); }
-void DriveControl::liftStop() { stwPulseBit(13, 10); }
+void DriveControl::liftUp()   { stwPulseBit(12, STW_PULSE_MS); }
+void DriveControl::liftDown() { stwPulseBit(15, STW_PULSE_MS); }
+void DriveControl::liftStop() { stwPulseBit(13, STW_PULSE_MS); }
 
 // Position aus der Istfrequenz integrieren. Bewusst NICHT ueber die reine
 // Zeit: im Schleichgang vergeht Zeit, ohne dass entsprechend Weg entsteht.
