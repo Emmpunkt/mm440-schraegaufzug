@@ -291,6 +291,11 @@ void DriveControl::gotoAbort() {
 // der Endlage neu; danach wird posKnown=1 wieder gesichert.
 void DriveControl::requestHoming() {
   _posKnown = false;
+  // Die naechste Vollfahrt je Richtung darf das Streckenmass ohne
+  // Plausibilitaetsfenster neu setzen -- Rettungsweg fuer eine verkorkste
+  // Kalibrierung (nur RAM, geht bei Reboot verloren; dann greift die
+  // Zwei-Fahrten-Bestaetigung).
+  _distForceUp = _distForceDown = true;
   Config& c = configGet();
   if (c.posKnown != 0) { c.posKnown = 0; configSave(c); }
 }
@@ -351,6 +356,11 @@ void DriveControl::travelTick() {
       _travelStart  = millis();
       _startedAtEnd = true;
       _endSeen      = false;           // Zielschalter kommt erst noch
+      // Auch das Wegintegral ab hier messen: die Position wird an den Schaltern
+      // referenziert (100 % / 0 %), das Streckenmass muss also genau die Strecke
+      // Schalter->Schalter sein -- ohne den Weg, den der Wagen vorher noch auf
+      // bzw. neben dem Nocken zurueckgelegt hat.
+      _distAcc      = 0.0f;
     }
     _startSwWas = startSw;
   }
@@ -453,14 +463,31 @@ void DriveControl::travelTick() {
   if (fullRun && _distAcc > 1.0f) {
     float&   stored = (_travelDir == Dir::UP) ? c.distUp    : c.distDown;
     uint8_t& cal    = (_travelDir == Dir::UP) ? c.distCalUp : c.distCalDown;
+    float&   pending = (_travelDir == Dir::UP) ? _distPendUp : _distPendDown;
     // Plausibilitaet: eine einzelne Fehlmessung darf eine gute Kalibrierung
     // nicht zerstoeren. Beim ersten Mal gibt es nichts zu schuetzen.
-    if (!cal || (_distAcc > stored * 0.5f && _distAcc < stored * 2.0f)) {
+    //
+    // Aber: das Fenster darf eine SCHLECHTE Kalibrierung nicht fuer immer
+    // festhalten. Genau das ist passiert: distDown stand bei ca. 1/3 des echten
+    // Werts, jede korrekte Vollfahrt lag damit ueber 2x und wurde verworfen ->
+    // Position erreichte abwaerts schon auf halber Strecke 0 m, der Wagen
+    // schlich den Rest. Darum: liegt eine Messung ausserhalb des Fensters, wird
+    // sie vorgemerkt. Bestaetigt die naechste Vollfahrt derselben Richtung sie
+    // (+-10 %), ist die gespeicherte Kalibrierung die Ausreisserin und wird
+    // ersetzt. Nach "Referenzfahrt anfordern" gilt die naechste Messung direkt.
+    const bool inWindow  = _distAcc > stored * 0.5f && _distAcc < stored * 2.0f;
+    const bool confirmed = pending > 1.0f && fabsf(_distAcc - pending) < pending * 0.10f;
+    const bool force = (_travelDir == Dir::UP) ? _distForceUp : _distForceDown;
+    if (!cal || inWindow || confirmed || force) {
       float diff = fabsf(_distAcc - stored);
       stored = _distAcc;
       cal    = 1;
+      pending = 0.0f;
       if (diff > stored * 0.02f) needSave = true;   // erst ab 2 % ins NVS
+    } else {
+      pending = _distAcc;                           // vormerken, naechste Fahrt entscheidet
     }
+    if (_travelDir == Dir::UP) _distForceUp = false; else _distForceDown = false;
   }
 
   // Aktuelle Position mitsichern: nach der Fahrt steht der Wagen still (an einer

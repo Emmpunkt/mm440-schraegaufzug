@@ -161,6 +161,10 @@ private:
   bool     _posKnown = false;        // erst nach Referenzierung an einer Endlage
   float    _posPct = 0.0f;
   float    _distAcc = 0.0f;          // Wegintegral der laufenden Fahrt [Hz*s]
+  float    _distPendUp = 0.0f;       // verworfene Messung, wartet auf Bestaetigung
+  float    _distPendDown = 0.0f;
+  bool     _distForceUp = false;     // naechste Vollfahrt kalibriert ohne Fenster
+  bool     _distForceDown = false;
   uint32_t _lastPosTick = 0;
   bool     _gotoActive = false;
   float    _gotoTarget = 0.0f;
